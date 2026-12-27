@@ -22,6 +22,10 @@ const seed = Number(query.get("seed") ?? 3) || 3;
 
 // ---------- Settings ----------
 
+/** Phones and tablets get buttons on the screen, a tighter layout and lighter graphics to begin with. */
+const touch = matchMedia("(pointer: coarse)").matches || query.has("touch");
+document.body.classList.toggle("touch", touch);
+
 const saved = (() => {
   try {
     return JSON.parse(localStorage.getItem("universe") ?? "{}") as Record<string, unknown>;
@@ -30,7 +34,7 @@ const saved = (() => {
   }
 })();
 const settings = {
-  quality: (Object.hasOwn(QUALITY, String(saved.quality)) ? saved.quality : "balanced") as QualityName,
+  quality: (Object.hasOwn(QUALITY, String(saved.quality)) ? saved.quality : touch ? "performance" : "balanced") as QualityName,
   exposure: Number(saved.exposure ?? 0) || 0,
   bloom: Number(saved.bloom ?? 1),
   adaptive: saved.adaptive !== false,
@@ -49,7 +53,7 @@ const fail = (message: string): never => {
   throw new Error(message);
 };
 if (!document.createElement("canvas").getContext("webgl2")) fail("This page needs WebGL 2, which this browser or graphics card does not offer.");
-const pipeline = new Pipeline($<HTMLCanvasElement>("view"));
+const pipeline = new Pipeline($<HTMLCanvasElement>("view"), touch ? 1.5 : 1);
 const { renderer, camera } = pipeline;
 pipeline.setQuality(QUALITY[settings.quality]);
 
@@ -113,7 +117,7 @@ function receive(next: SystemView): void {
     const r = next.planets[start]!.look.radius;
     ship.place = { body: start, at: scale(unit(add(add(scale(sunward, 0.55), [-sunward[2] * 0.85, 0, sunward[0] * 0.85]), [0, 0.22, 0])), r * 3.4) };
     const aside = unit([ship.place.at[2], 0, -ship.place.at[0]]);
-    ship.face(add(scale(unit(ship.place.at), -1), scale(aside, 0.34)));
+    ship.face(add(scale(unit(ship.place.at), -1), scale(aside, 0.34 * Math.min(1, camera.aspect))));
     rig.copy(ship.heading);
     selected = start;
     buildList();
@@ -136,6 +140,8 @@ const keys = new Set<string>();
 let mode: "follow" | "free" = "follow";
 let zoom = 1;
 const look = { yaw: 0, pitch: 0, held: false };
+/** The on-screen stick, -1..1. Right and down are positive. */
+const stick = { x: 0, y: 0 };
 let selected: number = STAR;
 /** Orientation of the camera behind the ship, which trails the ship's own a little. */
 const rig = new Quaternion();
@@ -144,7 +150,7 @@ const active = () => (mode === "free" ? drone : ship);
 function controls(): Controls {
   const axis = (plus: string[], minus: string[]) => Number(plus.some((k) => keys.has(k))) - Number(minus.some((k) => keys.has(k)));
   return {
-    pitch: axis(["ArrowDown"], ["ArrowUp"]), yaw: axis(["ArrowLeft", "KeyA"], ["ArrowRight", "KeyD"]), roll: axis(["KeyQ"], ["KeyE"]),
+    pitch: axis(["ArrowDown"], ["ArrowUp"]) + stick.y, yaw: axis(["ArrowLeft", "KeyA"], ["ArrowRight", "KeyD"]) - stick.x, roll: axis(["KeyQ"], ["KeyE"]),
     thrust: axis(["KeyW"], ["KeyS"]), brake: keys.has("Space"),
   };
 }
@@ -184,26 +190,79 @@ addEventListener("keydown", (e) => {
 addEventListener("keyup", (e) => keys.delete(e.code));
 addEventListener("blur", () => keys.clear());
 const canvas = renderer.domElement;
+/** Fingers (or the mouse) on the view. One looks around, two pinch. */
+const fingers = new Map<number, { x: number; y: number }>();
+const spread = () => {
+  const [a, b] = [...fingers.values()];
+  return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+};
+const setZoom = (z: number) => (zoom = Math.min(8, Math.max(0.6, z)));
 canvas.addEventListener("pointerdown", (e) => {
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   look.held = true;
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
-  if (!look.held) return;
-  const speed = 0.0032;
+  const finger = fingers.get(e.pointerId);
+  if (!finger) return;
+  const before = spread();
+  // Safari on phones leaves movementX empty, so measure it here.
+  const [dx, dy] = [e.clientX - finger.x, e.clientY - finger.y];
+  [finger.x, finger.y] = [e.clientX, e.clientY];
+  if (before) return void setZoom((zoom * before) / Math.max(1, spread()));
+  const speed = touch ? 0.006 : 0.0032;
   if (mode === "free") {
-    const turn = new Quaternion(e.movementY * speed * 0.5, e.movementX * speed * 0.5, 0, 1).normalize();
+    const turn = new Quaternion(dy * speed * 0.5, dx * speed * 0.5, 0, 1).normalize();
     drone.heading.multiply(turn).normalize();
     drone.autopilot = null;
   } else {
-    look.yaw -= e.movementX * speed;
-    look.pitch = Math.min(1.4, Math.max(-1.4, look.pitch - e.movementY * speed));
+    look.yaw -= dx * speed;
+    look.pitch = Math.min(1.4, Math.max(-1.4, look.pitch - dy * speed));
   }
 });
-for (const type of ["pointerup", "pointercancel"] as const) canvas.addEventListener(type, () => (look.held = false));
+for (const type of ["pointerup", "pointercancel"] as const)
+  canvas.addEventListener(type, (e) => {
+    fingers.delete(e.pointerId);
+    look.held = fingers.size > 0;
+  });
+
+// Touch controls. The buttons press the same keys as a keyboard would.
+for (const b of document.querySelectorAll<HTMLButtonElement>("[data-key]")) {
+  b.addEventListener("pointerdown", (e) => {
+    b.setPointerCapture(e.pointerId);
+    keys.add(b.dataset.key!);
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(type, () => keys.delete(b.dataset.key!));
+}
+{
+  const pad = $("stick");
+  const set = (x: number, y: number) => {
+    // A small dead middle, then gentle at first.
+    const l = Math.hypot(x, y);
+    const k = l < 0.08 ? 0 : Math.min(1, l) ** 1.5 / l;
+    [stick.x, stick.y] = [x * k, y * k];
+    const show = l > 1 ? 1 / l : 1;
+    $("knob").style.transform = `translate(${x * show * 60}%, ${y * show * 60}%)`;
+  };
+  const move = (e: PointerEvent) => {
+    if (!pad.hasPointerCapture(e.pointerId)) return;
+    const { left, top, width } = pad.getBoundingClientRect();
+    set(((e.clientX - left) / width) * 2 - 1, ((e.clientY - top) / width) * 2 - 1);
+  };
+  pad.addEventListener("pointerdown", (e) => {
+    pad.setPointerCapture(e.pointerId);
+    move(e);
+  });
+  pad.addEventListener("pointermove", move);
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) pad.addEventListener(type, () => set(0, 0));
+}
+addEventListener("contextmenu", (e) => touch && e.preventDefault());
+$("menu").onclick = () => $("menu").setAttribute("aria-expanded", String(document.body.classList.toggle("menu")));
+$("more").onclick = () => $("more").setAttribute("aria-expanded", String(document.body.classList.toggle("facts")));
+
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
-  zoom = Math.min(8, Math.max(0.6, zoom * Math.exp(e.deltaY * 0.001)));
+  setZoom(zoom * Math.exp(e.deltaY * 0.001));
 }, { passive: false });
 addEventListener("resize", () => pipeline.resize());
 
@@ -369,7 +428,9 @@ function frame(dt: number): void {
   // Camera.
   const flight = active();
   const effort = Math.min(1, Math.max(0, flight.throttle)) * Math.min(1, flight.altitude / 2000);
-  camera.fov += (50 + 7 * effort - camera.fov) * (1 - Math.exp(-dt * 1.5));
+  // Upright screens are narrow: open the view and step back until the whole ship fits.
+  const upright = Math.max(0, 1 - camera.aspect);
+  camera.fov += (50 + 22 * upright + 7 * effort - camera.fov) * (1 - Math.exp(-dt * 1.5));
   const shipAway = new Vector3();
   if (mode === "follow") {
     rig.slerp(ship.heading, 1 - Math.exp(-dt * 4.5));
@@ -380,7 +441,7 @@ function frame(dt: number): void {
     camera.quaternion.copy(rig)
       .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), look.yaw))
       .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), look.pitch));
-    const back = new Vector3(0, 0, 34 * zoom).applyQuaternion(camera.quaternion).add(new Vector3(0, 7.2 * zoom, 0).applyQuaternion(rig));
+    const back = new Vector3(0, 0, 34 * zoom * (1 + 0.7 * upright)).applyQuaternion(camera.quaternion).add(new Vector3(0, 7.2 * zoom, 0).applyQuaternion(rig));
     eye = { body: ship.place.body, at: add(ship.place.at, scale(back.toArray(), 1e-3)) };
     shipAway.copy(back).negate();
   } else {

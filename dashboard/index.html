@@ -32,6 +32,7 @@ button:disabled{opacity:.45;cursor:default}
 button.main{background:var(--act);border-color:var(--act);color:var(--actink)}
 button.main:hover{background:color-mix(in srgb,var(--act) 86%,var(--ink))}
 :focus-visible{outline:3px solid var(--act);outline-offset:2px}
+header a{color:inherit;min-height:36px;display:inline-flex;align-items:center}
 header :focus-visible{outline-color:var(--skyink)}
 select,input:not([type=range]){min-height:44px;width:100%;padding:0 10px;border:1.5px solid var(--soft);border-radius:6px;background:var(--bg);font-size:16px}
 header select{width:auto;border-color:currentColor;background:transparent}header option{color:#201512;background:#fff}
@@ -104,6 +105,7 @@ footer{border-top:1px solid var(--line);padding-block:26px 48px}
         <option value="1000">As fast as possible</option>
       </select>
       <button id="undo" disabled>Undo last change</button>
+      <a href="/universe/">Fly through space in 3D</a>
     </div>
   </div>
 </header>

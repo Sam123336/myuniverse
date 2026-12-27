@@ -71,9 +71,12 @@ export class Pipeline {
   private readonly output = new OutputPass();
   /** 0.5..1, lowered when frames take too long. */
   resolution = 1;
+  private readonly sharpness: number;
   private quality!: Quality;
 
-  constructor(canvas: HTMLCanvasElement) {
+  /** @param sharpness more pixels for small screens with very fine ones */
+  constructor(canvas: HTMLCanvasElement, sharpness = 1) {
+    this.sharpness = sharpness;
     this.renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
     this.renderer.autoClear = false;
     this.renderer.info.autoReset = false;
@@ -93,7 +96,7 @@ export class Pipeline {
   }
 
   get pixelRatio() {
-    return Math.min(devicePixelRatio, this.quality.pixels) * this.resolution;
+    return Math.min(devicePixelRatio, this.quality.pixels * this.sharpness) * this.resolution;
   }
 
   resize(): void {

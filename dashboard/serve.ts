@@ -37,5 +37,5 @@ if (!process.argv.includes("--build")) {
     if (!file) return void res.writeHead(404).end("Not found");
     const type = file.endsWith(".js") ? "text/javascript" : "text/html";
     res.writeHead(200, { "content-type": `${type}; charset=utf-8`, "cache-control": "no-store" }).end(readFileSync(file));
-  }).listen(port, "127.0.0.1", () => console.log(`Dashboard: http://localhost:${port}\n3D universe: http://localhost:${port}/universe/`));
+  }).listen(port, process.env.HOST ?? "127.0.0.1", () => console.log(`Dashboard: http://localhost:${port}\n3D universe: http://localhost:${port}/universe/`));
 }
