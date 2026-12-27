@@ -15,18 +15,21 @@
     "demo:planets": "node examples/generate.ts",
     "demo:system": "node examples/system.ts",
     "demo:deeptime": "node examples/deeptime.ts",
-    "dashboard": "node dashboard/serve.ts",
+    "dashboard": "node --env-file-if-exists=.env dashboard/serve.ts",
+    "db": "docker compose up -d --wait",
     "test": "node --test",
     "typecheck": "tsc && tsc -p universe",
-    "universe": "node dashboard/serve.ts",
+    "universe": "node --env-file-if-exists=.env dashboard/serve.ts",
     "build": "node dashboard/build.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "@types/three": "0.188.0",
     "typescript": "^7.1.2"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "three": "0.188.0"
   }
 }

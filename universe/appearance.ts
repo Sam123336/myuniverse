@@ -2,7 +2,7 @@
  * Visual data adapter: what the simulation knows about a world, turned into what light needs to know.
  * This is the only file that reads simulated worlds for the renderer. Nothing here is random.
  */
-import type { Gas, Star, World } from "../src/index.ts";
+import { boilingPoint, LIQUIDS, type Gas, type GroundKind, type Liquid, type Star, type World } from "../src/index.ts";
 
 export type Colour = [number, number, number];
 type Zones = [number, number, number];
@@ -20,11 +20,22 @@ export interface Appearance {
   lifeColour: Colour;
   /** 0..1, share of the globe below sea level, liquid or frozen. */
   sea: number;
-  /** °C at which the sea boils away. */
+  /** °C at which the sea freezes, and boils away. */
+  freezing: number;
   boiling: number;
+  /** Colour of the sea where it is shallow and deep, its own glow, and how much of red, green, blue it swallows per metre. */
+  shallow: Colour;
+  abyss: Colour;
+  seaGlow: Colour;
+  murk: Colour;
+  /** Colour of the sea once frozen. */
+  ice: Colour;
   craters: number;
   lowland: Colour;
   highland: Colour;
+  /** 0..1, how much the bare ground glitters, and light of its own. */
+  glitter: number;
+  aura: Colour;
   /** 0..1 glowing fissures. */
   lava: number;
   cloudCover: number;
@@ -65,6 +76,24 @@ const GASES: Record<Gas, [scattering: number, mass: number]> = {
   nitrogen: [1, 28], oxygen: [0.95, 32], carbonDioxide: [2.5, 44], sulfurDioxide: [4, 64], methane: [2, 16], hydrogen: [0.21, 2],
 };
 
+const SEAS: Record<Liquid, Pick<Appearance, "shallow" | "abyss" | "seaGlow" | "murk" | "ice">> = {
+  water: { shallow: [0.03, 0.105, 0.105], abyss: [0.003, 0.014, 0.034], seaGlow: [0, 0, 0], murk: [0.045, 0.013, 0.01], ice: [0.8, 0.86, 0.92] },
+  ammonia: { shallow: [0.05, 0.13, 0.15], abyss: [0.012, 0.03, 0.07], seaGlow: [0, 0, 0], murk: [0.03, 0.016, 0.011], ice: [0.86, 0.84, 0.94] },
+  methane: { shallow: [0.13, 0.075, 0.03], abyss: [0.03, 0.014, 0.005], seaGlow: [0, 0, 0], murk: [0.016, 0.026, 0.055], ice: [0.72, 0.6, 0.46] },
+  acid: { shallow: [0.17, 0.17, 0.03], abyss: [0.05, 0.055, 0.008], seaGlow: [0, 0, 0], murk: [0.02, 0.018, 0.07], ice: [0.86, 0.85, 0.62] },
+  sulphur: { shallow: [0.36, 0.1, 0.012], abyss: [0.16, 0.03, 0.004], seaGlow: [0.004, 0.0008, 0], murk: [0.014, 0.034, 0.1], ice: [0.82, 0.7, 0.12] },
+  rock: { shallow: [0.1, 0.04, 0.03], abyss: [0.06, 0.025, 0.02], seaGlow: [1.1, 0.2, 0.02], murk: [0.04, 0.08, 0.14], ice: [0.06, 0.055, 0.055] },
+};
+
+const CRUSTS: Partial<Record<GroundKind, { colour: Colour; glitter: number; aura?: Colour }>> = {
+  graphite: { colour: [0.15, 0.155, 0.175], glitter: 0.25 },
+  diamond: { colour: [0.5, 0.68, 0.8], glitter: 1 },
+  phosphorus: { colour: [0.66, 0.62, 0.24], glitter: 0.1, aura: [0.12, 0.55, 0.2] },
+  iron: { colour: [0.36, 0.31, 0.29], glitter: 0.35 },
+  silica: { colour: [0.8, 0.66, 0.42], glitter: 0.7 },
+  salt: { colour: [0.86, 0.76, 0.78], glitter: 0.45 },
+};
+
 export function appearance(world: World, star: Star, sea?: number): Appearance {
   const { planet, strains } = world;
   const { gravity, atmosphere: { pressure, composition } } = planet;
@@ -74,7 +103,7 @@ export function appearance(world: World, star: Star, sea?: number): Appearance {
 
   // The generator keeps 15% of the water in reach where it is frozen; undo that to get the whole stock.
   const water = sea ?? Math.max(...zones.map((r) => (r.temperature < -5 ? r.water / 0.15 : r.water)));
-  const boiling = 100 + 28 * Math.log(Math.max(pressure, 0.001));
+  const liquid = planet.sea?.liquid ?? "water";
 
   const life = zones.map((r) => {
     const bodies = strains
@@ -94,8 +123,15 @@ export function appearance(world: World, star: Star, sea?: number): Appearance {
   const crust = planet.physics!.crust!;
   rock = mix(rock, [0.52, 0.19, 0.07], 0.75 * clamp(crust.rust / (crust.rust + crust.iron + 1)));
   rock = mix(rock, [0.72, 0.6, 0.2], clamp((composition.sulfurDioxide ?? 0) * 1.5, 0, 0.4));
+  const made = CRUSTS[planet.ground ?? "rock"];
+  if (made) rock = mix(rock, made.colour, 0.88);
   const brightness = (ground.albedo * 1.15) / ((rock[0] + rock[1] + rock[2]) / 3);
   rock = rock.map((c) => clamp(c * brightness, 0.02, 0.9)) as Colour;
+
+  if (/^#[0-9a-f]{6}$/i.test(planet.colour ?? "")) {
+    const n = parseInt(planet.colour!.slice(1), 16);
+    rock = mix(rock, [n >> 16, (n >> 8) & 255, n & 255].map((c) => (c / 255) ** 2.2) as Colour, 0.85);
+  }
 
   const gases = Object.entries(composition) as [Gas, number][];
   const share = gases.reduce((sum, [, x]) => sum + x, 0) || 1;
@@ -113,10 +149,11 @@ export function appearance(world: World, star: Star, sea?: number): Appearance {
     radius: planetRadius(gravity),
     relief: clamp(10 / gravity, 3, 24),
     temperature, life, lifeColour,
-    sea: water, boiling,
+    sea: water, freezing: LIQUIDS[liquid].freezes, boiling: boilingPoint(liquid, pressure), ...SEAS[liquid],
     craters: clamp(1 - pressure / 0.25) * (1 - 0.7 * clamp(water)),
     lowland: rock.map((c) => c * 0.7) as Colour,
     highland: mix(rock, [0.5, 0.48, 0.46], 0.25).map((c) => clamp(c * 1.15)) as Colour,
+    glitter: made?.glitter ?? 0, aura: made?.aura ?? [0, 0, 0],
     lava: clamp((heatFlow - 25) / 100) + clamp((temperature[0] - 550) / 100),
     cloudCover: clamp(0.72 * Math.sqrt(humidity) * clamp(Math.sqrt(pressure) * 1.6), 0, 0.8),
     cloudHeight: clamp((8.5 * mean) / 288 / gravity * 0.55, 2.5, 14),

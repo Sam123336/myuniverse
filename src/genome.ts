@@ -48,7 +48,7 @@ export const DOMAINS: Record<Domain, DomainRules> = {
 export const domainOf = (g: Genome): Domain => g.domain ?? "organic";
 
 /** Allowed range of a trait for this organism. */
-function limits(g: Genome, name: keyof Traits): { min: number; max: number } {
+export function limits(g: Genome, name: keyof Traits): { min: number; max: number } {
   const rules = DOMAINS[domainOf(g)];
   if (name === "waterNeed" && !rules.needsWater) return { min: TRAITS.waterNeed.min, max: TRAITS.waterNeed.min };
   return name === "temperatureMin" || name === "temperatureMax" ? rules.temperature : TRAITS[name];

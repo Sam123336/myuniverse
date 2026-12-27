@@ -1,24 +1,37 @@
 /** The playable page: ties the simulation, the ship, the cameras and the renderer together. */
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, LineSegments, Matrix4, PMREMGenerator, Quaternion, Scene, ShaderMaterial, Vector3,
+  AdditiveBlending, BufferAttribute, BufferGeometry, FogExp2, LineSegments, Matrix4, PMREMGenerator, PointLight, Quaternion, Scene, ShaderMaterial, Vector3,
 } from "three";
 import { blackbody, blend, type Appearance } from "./appearance.ts";
 import { add, AU, length, LIGHT_YEAR, offset, rebase, scale, STAR, sub, systemPositions, unit, type Place, type Vec } from "./coordinates.ts";
-import { Flight, IDLE, type Controls, type Surroundings } from "./flight.ts";
+import { Astronaut } from "./astronaut.ts";
+import { AHEAD, Cities, siteFor, styleOf } from "./city.ts";
+import { clearOf, type Solid } from "./solid.ts";
+import { blobs, Creatures, regionAt } from "./creatures.ts";
+import type { Mind } from "./minds.ts";
+import { Flight, GEAR, IDLE, slopeAt, type Controls, type Surroundings } from "./flight.ts";
+import { Contest, RULES } from "./challenge.ts";
+import { Cockpit } from "./cockpit.ts";
+import { Crew } from "./crew.ts";
+import { aboutPlanet, setupFinder } from "./finder.ts";
+import { bestTimes, fetchUniverse, meet, onPilot, pilot, postTime, setupPilot, setupSaving, type Whereabouts } from "./online.ts";
 import { Pipeline, type Layer } from "./pipeline.ts";
+import { BUILDS, Hand, number, setupBuilder } from "./hand.ts";
 import { PlanetModel } from "./planet.ts";
 import { QUALITY, type QualityName } from "./quality.ts";
 import { ShipModel } from "./ship.ts";
-import type { Order, PlanetView, SystemView } from "./simulation.ts";
+import { YEARS_PER_DAY, type Order, type PlanetView, type SystemView } from "./simulation.ts";
 import { Sky } from "./sky.ts";
 import { StarModel } from "./star.ts";
+import { Walker, type Ground } from "./walker.ts";
 import { terrainSeed } from "./terrain.ts";
+import { AGE_NAMES, checkDesign, GROUNDS, LIQUIDS, type Building, type BuildingKind, SHOWCASE, stateOf, type SystemDesign } from "../src/index.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const YEAR = 31.5576;
 const query = new URLSearchParams(location.search);
 // Not every seed can start life; 3 has a desert, an ocean and an ice world.
-const seed = Number(query.get("seed") ?? 3) || 3;
+const chosenSeed = query.has("seed") ? Number(query.get("seed")) || 3 : null;
 
 // ---------- Settings ----------
 
@@ -38,6 +51,7 @@ const settings = {
   exposure: Number(saved.exposure ?? 0) || 0,
   bloom: Number(saved.bloom ?? 1),
   adaptive: saved.adaptive !== false,
+  controller: saved.controller === true,
 };
 const remember = () => {
   try {
@@ -50,8 +64,29 @@ const remember = () => {
 const fail = (message: string): never => {
   $("loading").hidden = false;
   $("loading").textContent = message;
+  $("startover").hidden = false;
   throw new Error(message);
 };
+/** A universe from the database, if the address names one. */
+const visited = query.get("u");
+/** A system built by a player, out of the address; without one, a system with every kind of life. */
+const design: SystemDesign | undefined = (() => {
+  if (chosenSeed !== null || visited !== null) return undefined;
+  try {
+    return query.has("design") ? checkDesign(JSON.parse(query.get("design")!)) : SHOWCASE;
+  } catch (error) {
+    return fail(`This star system cannot be built: ${error instanceof SyntaxError ? "the address is damaged" : (error as Error).message}.`);
+  }
+})();
+const seed = chosenSeed ?? design?.seed ?? 3;
+/** Each system is remembered on its own. */
+let SAVE = `universe:${visited !== null ? `u:${visited}` : design ? JSON.stringify(design) : seed}`;
+/** Whether this universe is somebody else's, so that changes are not kept. */
+let guest = false;
+/** The id under which this universe is known online, if it is. */
+let known = visited;
+/** The newest state, as text. */
+let latest: string | null = null;
 if (!document.createElement("canvas").getContext("webgl2")) fail("This page needs WebGL 2, which this browser or graphics card does not offer.");
 const pipeline = new Pipeline($<HTMLCanvasElement>("view"), touch ? 1.5 : 1);
 const { renderer, camera } = pipeline;
@@ -63,27 +98,87 @@ let view: SystemView | null = null;
 /** Simulated time on screen, in cycles. The engine follows in larger steps. */
 let clock = 0;
 let rate = 0.0036;
-let busy = true;
+/** Orders the engine has not answered yet. */
+let pending = 0;
+/** Those among them that build or remove. Until they are done, what stands on screen is right. */
+let building = 0;
+let skipping = false;
 const worker = new Worker(new URL("./simulation.ts", import.meta.url), { type: "module" });
 const order = (o: Order) => {
-  busy = true;
+  pending++;
+  if (/build/.test(o.type)) building++;
   worker.postMessage(o);
 };
 worker.onerror = () => fail("The simulation could not start. Reload the page to try again.");
-worker.onmessage = ({ data }: MessageEvent<{ view?: SystemView; error?: string }>) => {
-  busy = false;
+worker.onmessage = ({ data }: MessageEvent<{ type: Order["type"]; view?: SystemView; saved?: string; error?: string }>) => {
+  pending--;
+  if (/build/.test(data.type)) building--;
+  if (data.type === "skip") {
+    skipping = false;
+    $("skipnote").textContent = data.error ?? "";
+    if (catching && data.view) tellAway(data.view);
+    catching = 0;
+  }
+  // All but the page's own orders come from the player.
+  if (data.type !== "start" && data.type !== "advance" && data.type !== "skip") hand.say(data.error ?? (/build/.test(data.type) ? "" : "Done. Let time pass to see what comes of it."));
   if (data.error) {
-    if (!view) fail(`Star system ${seed} could not be made: ${data.error}. Try another number in the address, such as ?seed=3.`);
-    $("skipnote").textContent = data.error;
+    if (!view && restored) {
+      // A damaged save must not lock anyone out of the system.
+      localStorage.removeItem(SAVE);
+      location.reload();
+      return;
+    }
+    if (!view) fail(`This star system could not be made: ${data.error}.`);
     return;
   }
   receive(data.view!);
+  latest = data.saved!;
+  if (guest) return;
+  try {
+    localStorage.setItem(SAVE, latest);
+  } catch {
+    $("savenote").textContent = "The browser has no room left to save this system.";
+  }
 };
 
+/** Years being caught up on, after an absence. */
+let catching = 0;
+/** Tell what happened while nobody was looking. */
+function tellAway(next: SystemView): void {
+  const days = catching / YEARS_PER_DAY;
+  const since = next.time - catching * YEAR * 1.001;
+  const news = next.planets.flatMap((p) => p.milestones.filter((m) => m.time > since).slice(0, 7).map((m) => `${p.name}: ${m.message}.`));
+  if (!news.length) return;
+  $("awaytitle").textContent = "While you were away";
+  $("awaytext").textContent = `${days >= 1 ? `${number(days, 1)} days` : days * 24 >= 1 ? `${number(days * 24)} hours` : `${number(days * 1440)} minutes`} passed. Here that was ${number(Math.round(catching / 1000) * 1000)} years, and life went on without you:`;
+  $("awaylist").replaceChildren(...news.map((textContent) => Object.assign(document.createElement("li"), { textContent })));
+  $<HTMLDialogElement>("away-box").showModal();
+}
+$("closeaway").onclick = () => $<HTMLDialogElement>("away-box").close();
+
+const hand = new Hand(order);
+const creatures = new Creatures();
+const cities = new Cities();
+const mist = new FogExp2(0x000000, 0.03);
+const lamp = new PointLight(0xfff2dc, 0, 60, 1.4);
+const myColour = () => pilot()?.colour ?? "#d8d4cc";
+const astronaut = new Astronaut(pilot()?.colour);
+const shadows = blobs(2);
+/** Who is out of the ship, if anyone. */
+let walker: Walker | null = null;
 const planets: { model: PlanetModel; from: Appearance; to: Appearance; since: number }[] = [];
 let sky: Sky;
 let starModel: StarModel;
 const shipModel = new ShipModel();
+shipModel.repaint(myColour());
+const cockpit = new Cockpit(pilot()?.colour ?? "#e0762f");
+const crew = new Crew((colour) => shipModel.copy(colour));
+shipModel.scene.add(lamp, creatures.group, cities.group, astronaut.group, shadows, crew.group);
+onPilot(() => {
+  shipModel.repaint(myColour());
+  astronaut.repaint(pilot()?.colour ?? "#e0762f");
+});
+let contest: Contest | null = null;
 const ship = new Flight({ body: STAR, at: [0, 0, AU] });
 /** The free camera flies like a ship nobody can see. */
 const drone = new Flight({ body: STAR, at: [0, 0, 0] });
@@ -91,7 +186,7 @@ const drone = new Flight({ body: STAR, at: [0, 0, 0] });
 function setSky(): void {
   sky?.dispose();
   const q = QUALITY[settings.quality];
-  sky = new Sky(renderer, seed, q.stars, q.backdrop);
+  sky = new Sky(renderer, view?.seed ?? seed, q.stars, q.backdrop);
   const mirror = new PMREMGenerator(renderer);
   shipModel.scene.environment?.dispose();
   shipModel.scene.environment = mirror.fromCubemap(sky.backdrop.texture).texture;
@@ -101,6 +196,7 @@ function setSky(): void {
 
 function receive(next: SystemView): void {
   const first = !view;
+  if (view && building) next.planets.forEach((p, i) => (p.buildings = view!.planets[i]!.buildings));
   const jumped = first || next.time > clock + 5;
   view = next;
   if (jumped) clock = next.time;
@@ -111,7 +207,8 @@ function receive(next: SystemView): void {
       planets.push({ model: new PlanetModel(terrainSeed(p.name), p.look, QUALITY[settings.quality]), from: p.look, to: p.look, since: -9 });
     }
     // Begin near the world with the most open water, on its sunny side.
-    const start = next.planets.reduce((best, p, i) => (p.look.sea * p.look.cloudCover > next.planets[best]!.look.sea * next.planets[best]!.look.cloudCover ? i : best), 0);
+    const asked = next.planets.findIndex((p) => p.name === query.get("planet"));
+    const start = asked >= 0 ? asked : next.planets.reduce((best, p, i) => (p.look.sea * p.look.cloudCover > next.planets[best]!.look.sea * next.planets[best]!.look.cloudCover ? i : best), 0);
     const home = systemPositions(next.star, next.planets.map((p) => p.orbit), clock)[start]!;
     const sunward = unit(scale(home, -1));
     const r = next.planets[start]!.look.radius;
@@ -122,6 +219,13 @@ function receive(next: SystemView): void {
     selected = start;
     buildList();
     $("loading").hidden = true;
+    // Ten minutes away, or more: let what should have happened happen.
+    if (next.away > YEARS_PER_DAY / 144) {
+      catching = next.away;
+      skipping = true;
+      $("skipnote").textContent = "Catching up with the time you were away.";
+      order({ type: "skip", years: next.away });
+    }
   } else {
     starModel.setStar(next.star);
     next.planets.forEach((p, i) => {
@@ -129,15 +233,28 @@ function receive(next: SystemView): void {
       planet.from = planet.model.look;
       planet.to = p.look;
       planet.since = seconds;
+      if (Math.abs(planet.from.sea - p.look.sea) > 1e-6) planet.model.flood(p.look.sea);
     });
   }
+  hand.mortal = guest;
+  // Whoever has learned to build looks for a place, once.
+  next.planets.forEach((p, i) => {
+    const people = p.species.find((s) => s.id === p.people);
+    if (!people || settledOn.has(i) || p.buildings.some((b) => b.kind === "city")) return;
+    settledOn.add(i);
+    const at = siteFor(planets[i]!.model, p, people.id);
+    if (at) order({ type: "build", planet: i, building: { kind: "city", at }, by: people.name });
+  });
   showFacts();
 }
+const settledOn = new Set<number>();
 
 // ---------- Input ----------
 
 const keys = new Set<string>();
-let mode: "follow" | "free" = "follow";
+let mode: "follow" | "inside" | "free" | "foot" = "follow";
+/** At the controls of the ship, whether seen from behind or from the seat. */
+const flying = () => mode === "follow" || mode === "inside";
 let zoom = 1;
 const look = { yaw: 0, pitch: 0, held: false };
 /** The on-screen stick, -1..1. Right and down are positive. */
@@ -151,10 +268,132 @@ function controls(): Controls {
   const axis = (plus: string[], minus: string[]) => Number(plus.some((k) => keys.has(k))) - Number(minus.some((k) => keys.has(k)));
   return {
     pitch: axis(["ArrowDown"], ["ArrowUp"]) + stick.y, yaw: axis(["ArrowLeft", "KeyA"], ["ArrowRight", "KeyD"]) - stick.x, roll: axis(["KeyQ"], ["KeyE"]),
-    thrust: axis(["KeyW"], ["KeyS"]), brake: keys.has("Space"),
+    thrust: axis(["KeyW"], ["KeyS"]), brake: keys.has("Space"), lift: axis(["KeyR"], ["KeyV"]),
   };
 }
+function isLiquid(body: number, d: Vec): boolean {
+  const { model } = planets[body]!;
+  const t = view!.planets[body]!.regions.find((r) => r.id === regionAt(d))!.temperature;
+  return t > model.look.freezing && t < model.look.boiling && model.isSea(d);
+}
+/** What the walker needs to know about the ground of a planet. */
+function groundOf(body: number): Ground {
+  const { model } = planets[body]!;
+  const p = view!.planets[body]!;
+  return {
+    radius: model.look.radius, gravity: p.gravity, height: (d) => model.ground(d),
+    water: (d) => isLiquid(body, d), clear: (at) => clearOf(at, walker?.riding ? 1.3 : 0.35, 1.8, solidsOn(body)), bed: (d) => Math.min(model.bed(d), model.ground(d)),
+  };
+}
+/** Metres from the traveller to the ship. */
+const toShip = () => (walker ? length(sub(ship.place.at, walker.place.at)) * 1000 : 0);
+/** The hull, the engines and the legs of the ship, where it stands. */
+function shipSolids(body: number): Solid[] {
+  if (ship.place.body !== body || !(ship.landed || ship.altitude < 0.03)) return [];
+  const spot = (x: number, z: number) => add(ship.place.at, scale(new Vector3(x, -GEAR * 1000, z).applyQuaternion(ship.heading).toArray(), 1e-3));
+  return ([[0, -12, 0, 8, 1.8, 1.3, 4.4], ...[-4.6, 4.6].map((x) => [x, -3, x, 7.6, 1, 1.4, 3.5]), ...[[0, -7.6], [-4.6, 3], [4.6, 3]].map(([x, z]) => [x, z, x, z, 0.35, -1, 2])] as [number, number, number, number, number, number, number][])
+    .map(([x, z, u, v, r, low, high]) => ({ id: "ship", a: spot(x, z), b: spot(u, v), r, low, high }));
+}
+const solidsOn = (body: number): Solid[] => [...creatures.solids, ...cities.solids, ...shipSolids(body)];
+
+// ---------- Building and driving ----------
+
+let plannedKind: BuildingKind | null = null;
+/** Where the road being laid begins. */
+let roadFrom: Vec | null = null;
+function planBuilding(kind: BuildingKind | null): void {
+  roadFrom = null;
+  if (kind && guest) return hand.say("Only the owner of this universe can build here");
+  if (kind && (!walker || walker.riding)) return hand.say("Land and step out first, then choose what to build");
+  plannedKind = kind;
+  if (kind) hand.say("");
+  $("site").hidden = !kind;
+}
+/** The spot in front of the traveller, as a direction from the planet's centre. */
+const spotAhead = (kind: BuildingKind): Vec => unit(add(walker!.place.at, scale(unit(sub(walker!.gaze, scale(walker!.up, walker!.gaze[0] * walker!.up[0] + walker!.gaze[1] * walker!.up[1] + walker!.gaze[2] * walker!.up[2]))), AHEAD[kind] / 1000)));
+/** Set down at once; the engine writes it into the world a moment later. */
+function put(body: number, building: Building): void {
+  view!.planets[body]!.buildings = [...view!.planets[body]!.buildings, building];
+  order({ type: "build", planet: body, building });
+}
+function placeBuilding(): void {
+  if (!plannedKind || !walker || !view) return;
+  const { body } = walker.place;
+  const at = spotAhead(plannedKind);
+  if (planets[body]!.model.isSea(at)) return void ($("sitenote").textContent = "Not on the sea.");
+  if (plannedKind === "road") {
+    if (roadFrom) {
+      const long = length(sub(at, roadFrom)) * planets[body]!.model.look.radius * 1000;
+      if (long < 4 || long > 600) return void ($("sitenote").textContent = "A road is 4 to 600 m long.");
+      put(body, { kind: "road", at: roadFrom, to: at });
+    }
+    roadFrom = at;
+    return;
+  }
+  put(body, { kind: plannedKind, at, face: plannedKind === "vehicle" ? walker.gaze : scale(walker.gaze, -1) });
+  if (plannedKind === "city") planBuilding(null);
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>("[data-build]")) b.onclick = () => {
+  planBuilding(b.dataset.build as BuildingKind);
+  b.blur();
+};
+$("place").onclick = placeBuilding;
+$("stopbuilding").onclick = () => planBuilding(null);
+$("unbuild").onclick = () => {
+  if (!walker) return hand.say("Land and step out first");
+  hand.god({ type: "unbuild", planet: walker.place.body, at: unit(walker.place.at) });
+};
+/** A vehicle someone parked, within reach. */
+const parked = (): Building | undefined => {
+  if (!walker) return undefined;
+  const { body, at } = walker.place;
+  return view!.planets[body]!.buildings.find((b) => b.kind === "vehicle" && length(sub(scale(b.at, length(at)), at)) < 0.0045);
+};
+/** Get into a vehicle, or out of it. True if that is what happened. */
+function drive(): boolean {
+  if (!walker || walker.swimming) return false;
+  const { body, at } = walker.place;
+  if (walker.riding) {
+    walker.riding = false;
+    walker.speed = 0;
+    put(body, { kind: "vehicle", at: unit(at), face: walker.facing });
+    // Out through the door on the left.
+    walker.place = { body, at: add(at, scale(new Vector3(...walker.facing).cross(new Vector3(...walker.up)).toArray(), -0.0021)) };
+    return true;
+  }
+  const own = parked();
+  if (own) {
+    const p = view!.planets[body]!;
+    p.buildings = p.buildings.filter((b) => b !== own);
+    walker.place = { body, at: scale(own.at, length(at)) };
+    if (own.face) walker.facing = walker.gaze = unit(own.face);
+    order({ type: "unbuild", planet: body, at: own.at, kind: "vehicle" });
+  } else if (!cities.take(at)) return false;
+  planBuilding(null);
+  walker.riding = true;
+  return true;
+}
+function stepOut(): void {
+  if (drive()) return;
+  if (walker) {
+    if (toShip() > 22) return;
+    walker = null;
+    planBuilding(null);
+    setMode("follow");
+    rig.copy(ship.heading);
+  } else if (ship.landed && view && mode !== "free") {
+    ship.place = rebase(ship.place, ship.nearest, systemPositions(view.star, view.planets.map((p) => p.orbit), clock));
+    const [ahead, side] = [ship.forward, new Vector3(1, 0, 0).applyQuaternion(ship.heading).toArray() as Vec];
+    // Beside the nose, clear of the wings.
+    walker = new Walker({ body: ship.nearest, at: add(ship.place.at, add(scale(ahead, 0.009), scale(side, 0.0045))) }, ahead);
+    setMode("foot");
+    look.pitch = -0.12;
+  }
+}
 function setMode(next: typeof mode): void {
+  if (next === "foot" ? !walker : walker) return;
+  document.body.classList.toggle("foot", next === "foot");
+  document.body.classList.toggle("inside", next === "inside");
   if (next === "free" && mode !== "free") {
     drone.place = { ...eye };
     drone.heading.copy(camera.quaternion);
@@ -164,11 +403,48 @@ function setMode(next: typeof mode): void {
   }
   mode = next;
   look.yaw = look.pitch = 0;
-  $("camera").textContent = mode === "free" ? "Free camera" : "Ship camera";
+  $("camera").textContent = ({ follow: "Outside view", inside: "Cockpit view", free: "Free camera", foot: "On foot" })[mode];
 }
+const nextView = () => setMode(mode === "follow" ? "inside" : mode === "inside" ? "free" : "follow");
 const flyTo = (body: number) => {
+  if (walker) return;
   active().autopilot = body;
+  active().site = null;
 };
+/** Land on dry, sunlit ground where most life is in view. */
+function land(body: number): void {
+  if (body === STAR || !view || walker) return;
+  const { model } = planets[body]!;
+  const p = view.planets[body]!;
+  const sun = unit(scale(systemPositions(view.star, view.planets.map((x) => x.orbit), clock)[body]!, -1));
+  let [best, score] = [sun, -Infinity];
+  const town = p.buildings.find((b) => b.kind === "city");
+  // Next to the city, if there is one, on whichever side is flattest.
+  if (town) {
+    const side = new Vector3(...town.at).cross(new Vector3(0, 1, 0)).normalize();
+    const middle = model.ground(town.at);
+    for (let i = 0; i < 16; i++) {
+      const way = side.clone().applyAxisAngle(new Vector3(...town.at), (i * Math.PI) / 8);
+      const d = unit(add(town.at, scale(way.toArray(), 0.205 / model.look.radius)));
+      const s = -Math.abs(model.ground(d) - middle) - (model.isSea(d) ? 9 : 0);
+      if (s > score) [best, score] = [d, s];
+    }
+  } else for (let i = 0; i < 400; i++) {
+    const y = 1 - (2 * i + 1) / 400;
+    const r = Math.sqrt(1 - y * y);
+    const d: Vec = [r * Math.cos(i * 2.4), y, r * Math.sin(i * 2.4)];
+    const height = d[0] * sun[0] + d[1] * sun[1] + d[2] * sun[2];
+    if (height < 0.3 || height > 0.9) continue;
+    const region = regionAt(d);
+    const alive = p.regions.find((x) => x.id === region)?.alive ?? 0;
+    const animals = p.species.reduce((n, x) => n + (x.role === "producer" ? 0 : (x.where[region] ?? 0)), 0);
+    const s = Math.log10(1 + alive) + 2 * Math.log10(1 + animals) - (model.isSea(d) ? 3 : 0) - Math.abs(height - 0.6);
+    if (s > score) [best, score] = [d, s];
+  }
+  active().autopilot = body;
+  active().site = best;
+  active().sight = town?.at ?? null;
+}
 function select(body: number): void {
   selected = body;
   showFacts();
@@ -178,8 +454,12 @@ addEventListener("keydown", (e) => {
   if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
   keys.add(e.code);
   if (e.repeat) return;
-  if (e.code === "KeyC") setMode(mode === "free" ? "follow" : "free");
+  if (e.code === "KeyC") nextView();
   else if (e.code === "KeyF") flyTo(selected);
+  else if (e.code === "KeyL") land(selected);
+  else if (e.code === "KeyG") stepOut();
+  else if (e.code === "KeyB") placeBuilding();
+  else if (e.code === "KeyX") planBuilding(null);
   else if (e.code === "KeyH") document.body.classList.toggle("bare");
   else if (/^Digit\d$/.test(e.code)) {
     const body = Number(e.code[5]) - 1;
@@ -211,7 +491,10 @@ canvas.addEventListener("pointermove", (e) => {
   [finger.x, finger.y] = [e.clientX, e.clientY];
   if (before) return void setZoom((zoom * before) / Math.max(1, spread()));
   const speed = touch ? 0.006 : 0.0032;
-  if (mode === "free") {
+  if (walker) {
+    walker.turn(-dx * speed);
+    look.pitch = Math.min(1.1, Math.max(-1.2, look.pitch - dy * speed));
+  } else if (mode === "free") {
     const turn = new Quaternion(dy * speed * 0.5, dx * speed * 0.5, 0, 1).normalize();
     drone.heading.multiply(turn).normalize();
     drone.autopilot = null;
@@ -247,6 +530,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-key]")) {
   const move = (e: PointerEvent) => {
     if (!pad.hasPointerCapture(e.pointerId)) return;
     const { left, top, width } = pad.getBoundingClientRect();
+    if (!width) return set(0, 0); // Hidden while held.
     set(((e.clientX - left) / width) * 2 - 1, ((e.clientY - top) / width) * 2 - 1);
   };
   pad.addEventListener("pointerdown", (e) => {
@@ -268,24 +552,17 @@ addEventListener("resize", () => pipeline.resize());
 
 // ---------- Panels ----------
 
-const number = (x: number, digits = 0) => x.toLocaleString("en", { maximumFractionDigits: digits });
 const distanceText = (km: number) =>
-  km < 10 ? `${number(km, 1)} km` : km < 1e6 ? `${number(km)} km` : km < 0.02 * AU ? `${number(km / 1e6, 1)} million km` : `${number(km / AU, 2)} AU`;
+  km < 1 ? `${number(km * 1000, km < 0.01 ? 1 : 0)} m` : km < 10 ? `${number(km, 1)} km` : km < 1e6 ? `${number(km)} km` : km < 0.02 * AU ? `${number(km / 1e6, 1)} million km` : `${number(km / AU, 2)} AU`;
 const speedText = (v: number): [string, string] =>
-  v < 10 ? [number(v, 2), "km/s"] : v < 30000 ? [number(v), "km/s"] : v < 299792 * 100 ? [number(v / 299792, 1), "× light speed"] : [number(v / 299792), "× light speed"];
+  v < 1 ? [number(v * 1000), "m/s"] : v < 10 ? [number(v, 2), "km/s"] : v < 30000 ? [number(v), "km/s"] : v < 299792 * 100 ? [number(v / 299792, 1), "× light speed"] : [number(v / 299792), "× light speed"];
 const GAS: Record<string, string> = { oxygen: "oxygen", carbonDioxide: "carbon dioxide", nitrogen: "nitrogen", sulfurDioxide: "sulphur dioxide", methane: "methane", hydrogen: "hydrogen" };
 
 const labels: { body: number; element: HTMLButtonElement; range: HTMLElement }[] = [];
 function buildList(): void {
-  const list = $("list");
-  list.replaceChildren();
   $("labels").replaceChildren();
   [STAR, ...view!.planets.keys()].forEach((body) => {
     const name = body === STAR ? "Star" : view!.planets[body]!.name;
-    const item = Object.assign(document.createElement("button"), { type: "button", textContent: name });
-    item.dataset.body = String(body);
-    item.onclick = () => select(body);
-    list.append(item);
     const element = Object.assign(document.createElement("button"), { type: "button", className: "label", tabIndex: -1 });
     element.setAttribute("aria-hidden", "true");
     const range = document.createElement("span");
@@ -296,9 +573,9 @@ function buildList(): void {
   });
 }
 const kind = (p: PlanetView) => p.regions[0]!.name.replace(/^\w+ /, "").toLowerCase();
+const lifeOf = (p: PlanetView) => p.species[0]?.domain ?? "none";
 function showFacts(): void {
   if (!view) return;
-  for (const b of $("list").children as HTMLCollectionOf<HTMLElement>) b.setAttribute("aria-pressed", String(b.dataset.body === String(selected)));
   const rows: [string, string][] = [];
   if (selected === STAR) {
     const { star } = view;
@@ -310,26 +587,40 @@ function showFacts(): void {
     const [surface, below] = [p.regions.slice(0, 3), p.regions.slice(3)];
     const count = (rs: typeof surface) => rs.reduce((n, r) => n + r.alive, 0);
     $("name").textContent = p.name;
-    rows.push(["Equator", `${kind(p)}, ${number(p.regions[0]!.temperature)} °C`], ["Poles", `${number(p.regions[2]!.temperature)} °C`],
-      ["Radius", `${number(p.look.radius)} km`], ["Gravity", `${number(p.gravity, 2)} g`],
+    rows.push(["From its star", `${number(p.orbit.axis, 2)} AU`], ["Life", lifeOf(p) === "none" ? "none yet" : { organic: "carbon", silicon: "silicon", machine: "machine" }[lifeOf(p) as "organic"]], ["Equator", `${kind(p)}, ${number(p.regions[0]!.temperature)} °C`], ["Poles", `${number(p.regions[2]!.temperature)} °C`],
+      ["Ground", `${GROUNDS[p.ground].name}, ${GROUNDS[p.ground].formula}`], ...(p.people ? [["Civilisation", `${p.species.find((s) => s.id === p.people)!.name}: ${AGE_NAMES[lifeOf(p) === "none" ? "organic" : p.species.find((s) => s.id === p.people)!.domain][p.age]!.toLowerCase()}`] as [string, string]] : []), ["Radius", `${number(p.look.radius)} km`], ["Gravity", `${number(p.gravity, 2)} g`],
       ["Air", `${number(p.pressure, 2)} atm, mostly ${GAS[p.gases[0]![0]] ?? p.gases[0]![0]}`],
-      ["Life on the surface", number(count(surface))], ["Life underground", number(count(below))], ["Species", number(p.species)]);
+      ["Sea", p.look.sea < 0.03 ? "none" : `${LIQUIDS[p.liquid].name}, ${[...new Set(surface.map((r) => stateOf(p.liquid, r.temperature, p.pressure)))].join(" to ")}`],
+      ["Life on the surface", number(count(surface))], ["Life underground", number(count(below))], ["Species", number(p.species.length)],
+      ["Entropy made", `${new Intl.NumberFormat("en", { notation: "compact", compactDisplay: "long", maximumFractionDigits: 1 }).format(p.entropy * 1e4)} J/K per m²`],
+      ["Heat given off by life", p.captured > 0 ? `${number((100 * p.wasteHeat) / p.captured)}% of its food` : "none"]);
   }
+  hand.show(view, selected);
+  $("land").hidden = $("play").hidden = selected === STAR;
+  $("futurebox").hidden = selected === STAR;
+  if (selected !== STAR) $("play").textContent = `Challenge: ${RULES[view.planets[selected]!.challenge].title.toLowerCase()}`;
   $("facts").replaceChildren(...rows.flatMap(([k, v]) => [
     Object.assign(document.createElement("dt"), { textContent: k }), Object.assign(document.createElement("dd"), { textContent: v }),
   ]));
 }
 $("fly").onclick = () => flyTo(selected);
-$("camera").onclick = () => setMode(mode === "free" ? "follow" : "free");
+$("land").onclick = () => land(selected);
+$("step").onclick = stepOut;
+$("again").onclick = () => {
+  if (!confirm("Start this star system over? Everything that has happened in it is lost.")) return;
+  localStorage.removeItem(SAVE);
+  location.reload();
+};
+setupBuilder(design);
+$("camera").onclick = nextView;
 $("rate").onchange = () => (rate = Number($<HTMLSelectElement>("rate").value));
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-skip]"))
   b.onclick = () => {
-    if (busy) return void ($("skipnote").textContent = "Still working on the last request.");
+    if (pending) return void ($("skipnote").textContent = "Still working on the last request.");
     $("skipnote").textContent = "Simulating. You can keep flying.";
     skipping = true;
     order({ type: "skip", years: Number(b.dataset.skip) });
   };
-let skipping = false;
 const quality = $<HTMLSelectElement>("quality");
 quality.value = settings.quality;
 quality.onchange = () => {
@@ -358,7 +649,162 @@ adaptive.onchange = () => {
   }
   remember();
 };
-order({ type: "start", seed });
+const restored = (() => {
+  try {
+    return localStorage.getItem(SAVE);
+  } catch {
+    return null;
+  }
+})();
+setupPilot();
+setupFinder(() => (view ? [
+  ...view.planets.map((p, i) => ({ title: p.name, about: aboutPlanet({ distance: p.orbit.axis, temperature: p.regions[0]!.temperature, life: lifeOf(p) }), go: () => select(i) })),
+  { title: "The star", about: `${number(view.star.temperature)} K, ${number(view.star.luminosity, 2)} suns bright`, go: () => select(STAR) },
+] : []));
+const saving = setupSaving(() => latest, (id) => {
+  SAVE = `universe:u:${id}`;
+  known = id;
+  guest = false;
+  history.replaceState(null, "", `?u=${id}`);
+});
+const savedAt = (text: string): number => (JSON.parse(text) as { at?: number }).at ?? 0;
+if (visited !== null)
+  fetchUniverse(visited).then(({ state, owner, name }) => {
+    guest = owner !== pilot()?.name;
+    if (!guest) saving.claim(visited, name);
+    else $("onlinenote").textContent = `You are visiting ${name} by ${owner}. What you change here lasts until you leave. Save it under a name to keep your own copy.`;
+    // Your own may be newer in this browser than what was last sent.
+    order({ type: "start", seed, saved: !guest && restored && savedAt(restored) > savedAt(state) ? restored : state });
+  }).catch((error: Error) => {
+    if (restored) return order({ type: "start", seed, saved: restored });
+    $("loading").textContent = `This universe could not be opened: ${error.message}.`;
+    $("startover").hidden = false;
+  });
+else order({ type: "start", seed, ...(design && { design }), ...(restored && { saved: restored }) });
+
+// ---------- Others ----------
+
+/** Everyone looking at the same system meets, saved online or not. */
+const room = () => known ?? `s${(terrainSeed(SAVE) >>> 0).toString(36)}`;
+function whereabouts(): Whereabouts {
+  return {
+    ship: ship.place, turn: ship.heading.toArray(), thrust: ship.throttle,
+    ...(walker && { foot: { ...walker.place, face: walker.facing, speed: walker.speed, state: walker.swimming ? 3 : walker.flying ? 2 : walker.grounded ? 0 : 1 } }),
+  };
+}
+async function keepInTouch(): Promise<void> {
+  if (view && pilot() && !document.hidden) {
+    try {
+      crew.hear(performance.now(), await meet(room(), whereabouts()));
+      $("friends").textContent = crew.size ? `${crew.size} other${crew.size > 1 ? "s" : ""} here` : "Nobody else here";
+    } catch (error) {
+      $("friends").textContent = `${(error as Error).message}.`;
+    }
+  } else if (!pilot()) {
+    crew.hear(Infinity, []);
+    $("friends").textContent = "";
+  }
+  // ponytail: asks a database once a second, fine for friends; a WebSocket server when rooms get busy.
+  setTimeout(keepInTouch, crew.size ? 800 : 3000);
+}
+void keepInTouch();
+
+// ---------- Challenges ----------
+
+/** The kinds of life on the surface of a planet. */
+const sorts = (body: number) => view!.planets[body]!.species.filter((s) => ["equator", "middle", "poles"].some((r) => s.where[r]));
+function play(): void {
+  const p = view!.planets[selected]!;
+  const rules = RULES[p.challenge];
+  const show = (text: string) => {
+    $("contest").hidden = false;
+    $("clock").textContent = rules.title;
+    $("giveup").textContent = "Close";
+    $("task").textContent = text;
+  };
+  stopPlaying();
+  void showBest(p.name);
+  if (ship.nearest !== selected || (rules.foot ? !walker : walker || ship.altitude > 2)) return show(`${rules.how} ${rules.foot ? `Land on ${p.name} and step out first.` : `Fly to within 2 km of the ground of ${p.name} first.`}`);
+  if (p.challenge === "survey" && !sorts(selected).length) return show("Nothing lives on the surface. Release some life first.");
+  const { model } = planets[selected]!;
+  const from = walker ? walker.place.at : ship.place.at;
+  contest = new Contest(p.challenge, selected, from, walker ? walker.gaze : ship.forward, (d) => model.look.radius + model.ground(d), sorts(selected).length);
+  shipModel.scene.add(contest.group);
+  document.body.classList.add("playing");
+  $("giveup").textContent = "Stop";
+  $("contest").hidden = false;
+}
+function stopPlaying(): void {
+  contest?.dispose();
+  contest = null;
+  document.body.classList.remove("playing");
+  $("contest").hidden = true;
+  $("best").replaceChildren();
+}
+async function showBest(planet: string): Promise<void> {
+  if (!known) return;
+  const best = await bestTimes(known, planet).catch(() => []);
+  $("best").replaceChildren(...best.map((b) => {
+    const li = document.createElement("li");
+    const name = Object.assign(document.createElement("span"), { textContent: b.name });
+    name.style.color = b.colour;
+    li.append(name, `${b.seconds.toFixed(1)} s`);
+    return li;
+  }));
+}
+function contend(dt: number): void {
+  if (!contest || contest.done) return;
+  const at = walker ? walker.place : ship.place;
+  const c = contest;
+  if (at.body === c.body && RULES[c.kind].foot === !!walker) c.step(dt, at.at, creatures.nearest && { id: creatures.nearest.species.id, distance: creatures.nearest.distance });
+  $("clock").textContent = `${c.seconds.toFixed(1)} s`;
+  $("task").textContent = c.kind === "survey" ? `Met ${c.passed} of ${c.goal} kinds of life` : `${c.kind === "run" ? "Beacon" : "Ring"} ${Math.min(c.goal, c.passed + 1)} of ${c.goal}`;
+  if (!c.done) return;
+  $("giveup").textContent = "Close";
+  const planet = view!.planets[c.body]!.name;
+  $("task").textContent = `Done! ${pilot() ? (known ? "Your best time is on the board." : "Save this universe online to compare times with friends.") : "Log in to keep your best time."}`;
+  if (pilot() && known) postTime(known, planet, c.seconds).then(() => showBest(planet), (error: Error) => ($("task").textContent = `Done, but the time was not saved: ${error.message}.`));
+}
+$("play").onclick = play;
+$("giveup").onclick = stopPlaying;
+
+// ---------- Gamepad, and the controller on screen ----------
+
+const showPad = $<HTMLInputElement>("controller");
+showPad.checked = saved.controller === true;
+const padShown = () => document.body.classList.toggle("controller", showPad.checked);
+padShown();
+showPad.onchange = () => {
+  settings.controller = showPad.checked;
+  padShown();
+  remember();
+};
+/** Buttons in the standard layout press the same keys as a keyboard would. */
+const BUTTONS: Record<number, string> = { 0: "Space", 1: "KeyV", 2: "KeyC", 3: "KeyG", 4: "KeyQ", 5: "KeyE", 6: "KeyS", 7: "KeyW", 10: "ShiftLeft", 12: "KeyR", 13: "KeyV" };
+const pressed = new Set<number>();
+let padHeld = false;
+function readGamepad(dt: number): void {
+  const pad = navigator.getGamepads?.().find((p) => p?.mapping === "standard");
+  if (!pad) return;
+  for (const [i, code] of Object.entries(BUTTONS)) {
+    const down = (pad.buttons[Number(i)]?.value ?? 0) > 0.3;
+    if (down === pressed.has(Number(i))) continue;
+    if (down) pressed.add(Number(i));
+    else pressed.delete(Number(i));
+    dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code }));
+  }
+  const [x, y, u, v] = [0, 1, 2, 3].map((i) => (Math.abs(pad.axes[i] ?? 0) > 0.14 ? pad.axes[i]! : 0)) as [number, number, number, number];
+  // Let go once when the stick returns, then leave the on-screen stick alone.
+  if (x || y || padHeld) [stick.x, stick.y] = [x, y];
+  padHeld = !!(x || y);
+  if (walker) {
+    walker.turn(-u * dt * 2.4);
+    look.pitch = Math.min(1.1, Math.max(-1.2, look.pitch - v * dt * 1.6));
+  } else {
+    look.yaw -= u * dt * 2;
+    look.pitch = Math.min(1.4, Math.max(-1.4, look.pitch - v * dt * 1.6));
+  }
+}
 
 // ---------- Motes of dust: the only thing near enough to show speed in empty space ----------
 
@@ -409,31 +855,66 @@ function frame(dt: number): void {
   const began = performance.now();
   seconds += dt;
   const { star } = view!;
-  if (!(skipping && busy)) clock += rate * dt;
-  if (skipping && !busy) {
-    skipping = false;
-    $("skipnote").textContent = "";
-  }
-  if (!busy && clock - view!.time >= 4) order({ type: "advance", cycles: Math.floor(clock - view!.time) });
+  if (!skipping) clock += rate * dt;
+  if (!pending && clock - view!.time >= 4) order({ type: "advance", cycles: Math.floor(clock - view!.time) });
 
   for (const p of planets) p.model.look = seconds - p.since < 3 ? blend(p.from, p.to, Math.max(0, (seconds - p.since) / 3)) : p.to;
   const positions = systemPositions(star, view!.planets.map((p) => p.orbit), clock);
   const world: Surroundings = {
     positions, starRadius: starModel.radius, radii: planets.map((p) => p.model.look.radius), ground: (body, d) => planets[body]!.model.ground(d),
+    bed: (body, d) => (isLiquid(body, d) ? planets[body]!.model.bed(d) : undefined),
   };
+  readGamepad(dt);
   const input = controls();
-  ship.step(dt, mode === "follow" ? input : IDLE, world);
+  ship.step(dt, flying() ? input : IDLE, world);
+  // Tall things stop a ship too.
+  if (ship.nearest !== STAR && ship.altitude < 0.08) {
+    const free = clearOf(ship.place.at, 5, 2, [...cities.solids, ...(ship.landed ? [] : creatures.solids)].filter((s) => s.massive));
+    if (free !== ship.place.at && ship.place.body === ship.nearest) {
+      ship.place = { body: ship.place.body, at: free };
+      ship.velocity = scale(ship.velocity, 0.6);
+      ship.throttle *= 0.9;
+    }
+  }
   if (mode === "free") drone.step(dt, input, world);
+  if (walker) {
+    const across = Number(keys.has("KeyD")) - Number(keys.has("KeyA")) + stick.x;
+    walker.turn((Number(keys.has("ArrowLeft")) - Number(keys.has("ArrowRight"))) * dt * 2.2 - stick.x * dt * 0.9 - (walker.riding ? across * dt * 1.3 : 0));
+    walker.step(dt, {
+      ahead: Number(keys.has("KeyW") || keys.has("ArrowUp")) - Number(keys.has("KeyS") || keys.has("ArrowDown")) - stick.y, right: walker.riding ? 0 : across,
+      run: keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.x, stick.y) > 0.85, jump: keys.has("Space"), dive: Number(keys.has("KeyV")), tilt: Math.sin(look.pitch),
+    }, groundOf(walker.place.body));
+    astronaut.pose(walker, seconds);
+  }
+  contend(dt);
 
   // Camera.
   const flight = active();
   const effort = Math.min(1, Math.max(0, flight.throttle)) * Math.min(1, flight.altitude / 2000);
   // Upright screens are narrow: open the view and step back until the whole ship fits.
   const upright = Math.max(0, 1 - camera.aspect);
-  camera.fov += (50 + 22 * upright + 7 * effort - camera.fov) * (1 - Math.exp(-dt * 1.5));
+  camera.fov += (50 + (mode === "inside" ? 14 : 0) + 22 * upright + 7 * effort - camera.fov) * (1 - Math.exp(-dt * 1.5));
   const shipAway = new Vector3();
-  if (mode === "follow") {
-    rig.slerp(ship.heading, 1 - Math.exp(-dt * 4.5));
+  const under = walker ? walker.depth > 2.4 : flying() && ship.diving && ship.depth > 0.004;
+  /** Never look from under the ground, nor half through a surface. */
+  const keepClear = (body: number, at: Vec, room: number): Vec => {
+    const { model } = planets[body]!;
+    const d = unit(at);
+    const [low, high] = under ? [model.bed(d) + room, model.ground(d) - 0.00035] : [model.ground(d) + room, Infinity];
+    const l = length(at);
+    const best = Math.max(Math.min(l, model.look.radius + high), model.look.radius + low);
+    return best === l ? at : scale(d, best);
+  };
+  if (walker) {
+    const { up, gaze } = walker;
+    const sight = add(scale(gaze, Math.cos(look.pitch)), scale(up, Math.sin(look.pitch)));
+    camera.quaternion.setFromRotationMatrix(new Matrix4().lookAt(new Vector3(), new Vector3(...sight), new Vector3(...up)));
+    const back = (walker.riding ? 9 : 4.6) * zoom;
+    const at = keepClear(walker.place.body, add(walker.place.at, scale(add(scale(up, 1.75 + 0.25 * zoom), scale(sight, -back)), 1e-3)), 0.0004);
+    eye = { body: walker.place.body, at };
+    shipAway.fromArray(scale(offset(eye, ship.place, positions), 1000));
+  } else if (flying()) {
+    rig.slerp(ship.heading, mode === "inside" ? 1 : 1 - Math.exp(-dt * 4.5));
     if (!look.held && (input.yaw || input.pitch || ship.autopilot !== null)) {
       look.yaw *= Math.exp(-dt * 2);
       look.pitch *= Math.exp(-dt * 2);
@@ -441,13 +922,23 @@ function frame(dt: number): void {
     camera.quaternion.copy(rig)
       .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), look.yaw))
       .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), look.pitch));
-    const back = new Vector3(0, 0, 34 * zoom * (1 + 0.7 * upright)).applyQuaternion(camera.quaternion).add(new Vector3(0, 7.2 * zoom, 0).applyQuaternion(rig));
+    const back = mode === "inside" ? new Vector3(0, 1.3, -7).applyQuaternion(rig)
+      : new Vector3(0, 0, (under ? 24 : 34) * zoom * (1 + 0.7 * upright)).applyQuaternion(camera.quaternion).add(new Vector3(0, 7.2 * zoom, 0).applyQuaternion(rig));
     eye = { body: ship.place.body, at: add(ship.place.at, scale(back.toArray(), 1e-3)) };
     shipAway.copy(back).negate();
   } else {
     camera.quaternion.copy(drone.heading);
     eye = drone.place;
     shipAway.fromArray(scale(offset(eye, ship.place, positions), 1000));
+  }
+  // Coming down or standing on gear, the camera must not sink into a slope either.
+  if (!walker && ship.nearest !== STAR && eye.body === ship.nearest && (under || flight.altitude < 1)) {
+    const at = keepClear(eye.body, eye.at, 0.0015);
+    if (at !== eye.at) {
+      const lifted: Place = { body: eye.body, at };
+      shipAway.fromArray(scale(offset(lifted, ship.place, positions), 1000));
+      eye = lifted;
+    }
   }
   camera.position.set(0, 0, 0);
   camera.updateMatrixWorld();
@@ -464,6 +955,9 @@ function frame(dt: number): void {
   // Depth is measured straight ahead, so in the corners of the view things are closer in depth than in distance.
   const lens = Math.tan((camera.fov * Math.PI) / 360);
   const corner = 1 / Math.hypot(1, lens, lens * camera.aspect);
+  /** Near the ground, ship, traveller and creatures stand in the same depth as the land. */
+  const low = flight.nearest !== STAR && flight.altitude < 20;
+  let landLayer: Layer | null = null;
   const layers: (Layer & { distance: number })[] = [];
   starModel.update(eyeFromStar, seconds, settings.bloom);
   const starDistance = length(eyeFromStar);
@@ -479,11 +973,29 @@ function frame(dt: number): void {
     const d = length(at);
     const r = model.look.radius;
     const toStar = unit(scale(positions[i]!, -1));
+    model.under = under && i === eye.body;
+    if (model.under) sunHidden = true;
     model.update(at, toStar, tint.clone().multiplyScalar(fluxAt(length(positions[i]!)) * exposure), seconds, pixel, QUALITY[settings.quality], 5);
+    if (i === flight.nearest) {
+      cities.group.visible = flight.altitude < 6 && !model.under;
+      const shown = view!.planets[i]!;
+      if (cities.group.visible) cities.update(at, walker ? walker.place.at : flying() && ship.place.body === i ? ship.place.at : at, model, shown, toStar, dt, seconds, walker !== null && !walker.riding);
+      else cities.solids.length = 0;
+      creatures.city = { covers: (spot) => (cities.group.visible ? cities.covers(spot) : undefined), people: shown.people, solids: [...cities.solids, ...shipSolids(i)], walker: walker ? { id: "you", a: walker.place.at, b: walker.place.at, r: walker.riding ? 1.5 : 0.35, low: 0, high: 1.8 } : undefined };
+      drawPlans(at, i);
+    }
+    if (i === flight.nearest) creatures.update(at, walker ? walker.place.at : at, under ? 0 : flight.altitude, model, view!.planets[i]!, toStar, tint.clone().multiplyScalar(fluxAt(length(positions[i]!)) * exposure).multiply(model.gloom), seconds,
+      ship.nearest === i ? rebase(ship.place, i, positions).at : null, walker !== null);
+    if (contest?.body === i) contest.draw(at, seconds);
     stats.tiles += model.drawn;
     stats.level = Math.max(stats.level, model.deepest);
     const air = model.look.scaleHeight * 10 + model.look.cloudHeight + model.look.relief;
-    layers.push({ scene: model.scene, near: Math.max(0.02, (d - r - air) * 0.9 * corner, d * 1e-5), far: d + r * 1.2 + air, distance: d });
+    const layer = { scene: model.scene, near: Math.max(0.02, (d - r - air) * 0.9 * corner, d * 1e-5), far: d + r * 1.2 + air, distance: d };
+    if (low && i === flight.nearest) {
+      layer.near = walker ? 3e-4 : 0.004;
+      landLayer = layer;
+    }
+    layers.push(layer);
 
     // Does this planet stand between us and the star?
     const along = -(at[0] * sunward[0] + at[1] * sunward[1] + at[2] * sunward[2]);
@@ -510,19 +1022,62 @@ function frame(dt: number): void {
   dust.uniforms.uStreak!.value.copy(drift).multiplyScalar(-0.035);
   dust.uniforms.uLight!.value.copy(tint).multiplyScalar(0.16 * shade * Math.min(1, flight.speed));
 
+  // Under the surface colours drown in the distance, and your own lamp takes over from the star.
+  const sea = under ? planets[eye.body]!.model : null;
+  shipModel.scene.fog = sea ? mist : null;
+  if (sea) {
+    mist.color.copy(sea.fog);
+    mist.density = (sea.look.murk[0] + sea.look.murk[1] + sea.look.murk[2]) * 0.4;
+    // Ship and suit stay in sight, however thick the liquid.
+    mist.density = Math.min(mist.density, walker ? 0.06 : 0.032);
+    dust.uniforms.uLight!.value.multiplyScalar(0);
+  }
+  lamp.intensity = sea ? 14 * (1 - Math.min(1, sea.gloom.y * 1.5)) : 0;
+  const gloom = sea ? sea.gloom : new Vector3(1, 1, 1);
+
   const shipVisible = shipAway.length() < 4e4;
+  // From the seat, the ship around you is the cockpit.
+  shipModel.body.visible = shipVisible && mode !== "inside";
+  crew.update(performance.now(), dt, seconds, eye, positions, (away, tag, range) => {
+    const p = new Vector3(...away).applyQuaternion(camera.quaternion.clone().invert());
+    const [x, y] = [p.x / -p.z / lens / camera.aspect, p.y / -p.z / lens];
+    const seen = p.z < 0 && Math.abs(x) < 1 && Math.abs(y) < 1;
+    tag.style.visibility = seen ? "visible" : "hidden";
+    if (!seen) return;
+    tag.style.transform = `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight - 30}px)`;
+    range.textContent = distanceText(length(away) / 1000);
+  });
+  shadows.count = 0;
   if (shipVisible) {
     shipModel.body.position.copy(shipAway);
     shipModel.body.quaternion.copy(ship.heading);
     // Bank into turns. Only for show: it does not change where the ship goes.
     shipModel.body.quaternion.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), ship.spin.y * 0.55));
     shipModel.update(new Vector3(...unit(scale(rebase(ship.place, STAR, positions).at, -1))),
-      tint.clone().multiplyScalar(fluxAt(length(eyeFromStar)) * exposure * shade), ship.throttle, seconds);
+      tint.clone().multiplyScalar(fluxAt(length(eyeFromStar)) * exposure * shade).multiply(gloom), ship.throttle, seconds, walker ? new Vector3(...scale(sub(walker.place.at, eye.at), 1000)) : shipModel.body.position, walker ? 26 : 16);
+    shipModel.gear.visible = ship.altitude < 0.4 && ship.nearest !== STAR;
+    shipModel.gear.scale.y = Math.min(1, Math.max(0.05, (0.4 - ship.altitude) / 0.25));
+    if (ship.altitude < 0.06 && !ship.diving && ship.nearest !== STAR) castShade(ship.place, 9, 13, ship.altitude * 1000 - GEAR * 1000, ship.heading);
+  }
+  astronaut.group.visible = walker !== null && !walker.riding;
+  if (walker) {
+    const stand = new Vector3(...walker.up);
+    const face = new Vector3(...walker.facing).negate();
+    astronaut.group.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(new Vector3().crossVectors(stand, face), stand, face));
+    astronaut.group.position.set(...(scale(sub(walker.place.at, eye.at), 1000)));
+    if (!walker.swimming) castShade(walker.place, 0.5, 0.5, walker.height(groundOf(walker.place.body)), astronaut.group.quaternion);
   }
 
   layers.sort((a, b) => b.distance - a.distance);
-  const all: Layer[] = [{ scene: sky.scene, near: 0.1, far: 10 }, ...layers, { scene: dust.scene, near: 0.5, far: 200 }];
-  if (shipVisible) all.push({ scene: shipModel.scene, near: 1, far: Math.max(200, shipAway.length() + 60) });
+  const all: Layer[] = [{ scene: sky.scene, near: 0.1, far: 10 }, ...layers];
+  const shared = landLayer as Layer | null;
+  if (shared) all.push({ scene: shipModel.scene, near: shared.near * 1000, far: shared.far * 1000, sharesDepth: true });
+  else all.push({ scene: dust.scene, near: 0.5, far: 200 });
+  if (!shared && (shipModel.body.visible || crew.reach)) all.push({ scene: shipModel.scene, near: 1, far: Math.max(200, shipAway.length() + 60, crew.reach + 60) });
+  if (mode === "inside") {
+    cockpit.update(ship.heading, new Vector3(...sunward), tint.clone().multiplyScalar(fluxAt(starDistance) * exposure * shade).multiply(gloom), shipModel.scene.environment, input, readings(positions), seconds, dt);
+    all.push({ scene: cockpit.scene, near: 0.05, far: 12 });
+  }
 
   const sun = new Vector3(...sunward).applyQuaternion(camera.quaternion.clone().invert());
   const flare = { x: sun.x / -sun.z / lens / camera.aspect, y: sun.y / -sun.z / lens, power: 0 };
@@ -532,11 +1087,35 @@ function frame(dt: number): void {
   stats.calls = renderer.info.render.calls;
   stats.triangles = renderer.info.render.triangles;
   drawLabels(positions, lens);
+  drawGuide(positions, lens);
   if (seconds - hud > 0.1) {
     hud = seconds;
     drawInstruments(flight, positions);
   }
   stats.cpu = performance.now() - began;
+}
+
+/** What is about to be built, and the vehicle being driven. */
+function drawPlans(at: Vec, body: number): void {
+  const p = view!.planets[body]!;
+  const { model } = planets[body]!;
+  const [style, here] = [styleOf(p), walker?.place.body === body ? walker : null];
+  if (here?.riding) cities.show("mine", "vehicle", style, scale(sub(here.place.at, at), 1000), here.facing, slopeAt({ radii: planets.map((x) => x.model.look.radius), ground: (_, d) => model.ground(d) }, body, here.up, 0.002));
+  else cities.show("mine", null, style);
+  if (!plannedKind || !here) return cities.show("ghost", null, style);
+  const d = spotAhead(plannedKind);
+  const spot = scale(sub(scale(d, model.look.radius + model.ground(d)), at), 1000);
+  cities.show("ghost", plannedKind, style, spot, plannedKind === "vehicle" ? here.gaze : scale(here.gaze, -1), here.up);
+}
+
+/** A soft shadow on the ground below something `high` metres up. */
+function castShade(place: Place, wide: number, long: number, high: number, turn: Quaternion): void {
+  const { model } = planets[ship.nearest]!;
+  const d = unit(place.at);
+  const at = scale(sub(scale(d, model.look.radius + model.ground(d) + 2e-5), eye.at), 1000);
+  const fade = Math.max(0.01, 1 - high / 60);
+  shadows.setMatrixAt(shadows.count++, new Matrix4().compose(new Vector3(...at), turn, new Vector3(wide * fade, 1, long * fade)));
+  shadows.instanceMatrix.needsUpdate = true;
 }
 
 function drawLabels(positions: Vec[], lens: number): void {
@@ -559,17 +1138,94 @@ function drawLabels(positions: Vec[], lens: number): void {
   }
 }
 
+/** Where to go now: the next beacon, the ship when on foot, or the chosen world. */
+function goal(positions: Vec[]): { name: string; to: Vec; range: number } | null {
+  const next = contest?.done ? undefined : contest?.next;
+  const self = walker ? walker.place : active().place;
+  const towards = (name: string, place: Place, less = 0) => {
+    const to = offset(self, place, positions);
+    return { name, to, range: Math.max(0, length(to) - less) };
+  };
+  if (contest && next) return towards(contest.kind === "run" ? "Beacon" : "Ring", { body: contest.body, at: next });
+  if (walker) return toShip() > 25 ? towards("Your ship", ship.place) : null;
+  if (selected === active().nearest && active().altitude < 100) return null;
+  return towards(selected === STAR ? "The star" : view!.planets[selected]!.name, { body: selected, at: [0, 0, 0] }, selected === STAR ? starModel.radius : planets[selected]!.model.look.radius);
+}
+/** An arrow at the edge of the screen towards what is out of view, and a mark where the nose points. */
+function drawGuide(positions: Vec[], lens: number): void {
+  const back = camera.quaternion.clone().invert();
+  const nose = $("nose");
+  const ahead = new Vector3(...ship.forward).applyQuaternion(back);
+  const aiming = flying() && !ship.landed && ahead.z < -0.2;
+  nose.style.visibility = aiming ? "visible" : "hidden";
+  if (aiming) nose.style.transform = `translate(${((ahead.x / -ahead.z / lens / camera.aspect + 1) / 2) * innerWidth}px, ${((1 - ahead.y / -ahead.z / lens) / 2) * innerHeight}px)`;
+
+  const arrow = $("guide-arrow");
+  const target = goal(positions);
+  arrow.style.visibility = target ? "visible" : "hidden";
+  if (!target) return;
+  const p = new Vector3(...unit(target.to)).applyQuaternion(back);
+  let [x, y] = [p.x / Math.max(1e-3, Math.abs(p.z)) / lens / camera.aspect, p.y / Math.max(1e-3, Math.abs(p.z)) / lens];
+  const inView = p.z < 0 && Math.abs(x) < 0.9 && Math.abs(y) < 0.85;
+  let turn = 180;
+  if (!inView) {
+    const k = 1 / Math.max(1e-6, Math.hypot(x, y));
+    // On an oval well inside the panels, pointing outwards.
+    turn = (Math.atan2(x * k * innerWidth, y * k * innerHeight) * 180) / Math.PI;
+    [x, y] = [x * k * 0.42, y * k * 0.55];
+  } else if (!contest && !walker) return void (arrow.style.visibility = "hidden"); // Its label is already there.
+  arrow.style.transform = `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`;
+  (arrow.firstElementChild as SVGElement).style.transform = `rotate(${turn}deg)`;
+  arrow.querySelector("b")!.textContent = target.name;
+  const angle = Math.round((new Vector3(...unit(target.to)).angleTo(new Vector3(...(walker ? walker.gaze : active().forward))) * 180) / Math.PI);
+  arrow.querySelector("span")!.textContent = `${distanceText(target.range)}${inView ? "" : `, turn ${angle}°`}`;
+}
+
+/** What the screens in the cockpit show. */
+function readings(positions: Vec[]): Parameters<Cockpit["update"]>[5] {
+  const own = ship.heading.clone().invert();
+  const target = goal(positions);
+  const farthest = Math.max(...view!.planets.map((p) => p.orbit.axis)) * AU;
+  const flat = (v: Vec) => ({ r: Math.min(1.08, Math.hypot(v[0], v[2]) / farthest), angle: Math.atan2(v[2], v[0]) });
+  const near = ship.nearest === STAR ? "the star" : view!.planets[ship.nearest]!.name;
+  return {
+    speed: speedText(ship.speed).join(" "), height: distanceText(ship.altitude), place: ship.landed ? `landed on ${near}` : `above ${near}`, throttle: ship.throttle,
+    up: new Vector3(...unit(rebase(ship.place, ship.nearest, positions).at)).applyQuaternion(own),
+    target: target && { to: new Vector3(...unit(target.to)).applyQuaternion(own), name: target.name, range: distanceText(target.range) },
+    map: positions.map((p, i) => ({ ...flat(p), chosen: i === selected })), here: flat(rebase(ship.place, STAR, positions).at),
+  };
+}
+
+/** What an animal does and what else it considered, with the odds. */
+function thought(mind: Mind, swims: boolean): string {
+  const doing = { wander: swims ? "Swimming about" : "Wandering", rest: "Resting", eat: "Eating", hunt: `Hunting, ${Math.round(mind.chance * 100)}% likely to succeed`, flee: "Fleeing", watch: "Watching you", guard: "Defending its own", follow: "Following you", dead: "Killed" }[mind.doing];
+  const verbs = { wander: "wander", rest: "rest", eat: "eat", hunt: "hunt", flee: "flee", watch: "watch", guard: "defend", follow: "follow you", dead: "die" };
+  const odds = ["flee", "guard", "dead"].includes(mind.doing) ? "" : mind.odds.slice(0, 3).map(([d, p]) => `${verbs[d]} ${Math.round(p * 100)}%`).join(", ");
+  return `${doing}. Hunger ${Math.round(mind.hunger * 100)}%${odds ? `. Its choice was: ${odds}` : ""}`;
+}
+
 function drawInstruments(flight: Flight, positions: Vec[]): void {
-  const [speed, unitName] = speedText(flight.speed);
+  const near = creatures.nearest;
+  const [speed, unitName] = speedText(walker ? walker.speed / 1000 : flight.speed);
+  $("company").textContent = near && near.distance < (walker ? 14 : 0) ? `${near.species.name}: ${{ organic: "carbon", silicon: "silicon", machine: "machine" }[near.species.domain]} life, ${number(near.species.count)} alive, ${number(near.species.size, 1)} mm long in truth${near.species.age ? `. ${AGE_NAMES[near.species.domain][near.species.age]}` : ""}${near.species.nature ? `. Made ${near.species.nature}` : ""}${near.mind ? `. ${thought(near.mind, near.swims)}` : ""}` : "";
+  if (plannedKind) $("sitenote").textContent = plannedKind === "road" ? (roadFrom ? "Walk to where the road goes next" : "Walk to where the road begins") : `Place ${BUILDS[plannedKind]}`;
+  const step = $("step");
+  const wheels = !!walker && !walker.riding && !walker.swimming && (!!parked() || cities.within(walker.place.at, 4.5));
+  step.hidden = walker ? !walker.riding && !wheels && toShip() > 22 : !ship.landed || mode === "free";
+  step.textContent = walker?.riding ? "Get out (G)" : wheels ? "Drive (G)" : walker ? "Get in (G)" : "Step out (G)";
   $("speed").textContent = speed;
   $("unit").textContent = unitName;
   $("throttle").style.transform = `scaleX(${Math.abs(flight.throttle)})`;
   $("throttle").parentElement!.setAttribute("aria-valuenow", String(Math.round(flight.throttle * 100)));
-  const near = flight.nearest === STAR ? "the star" : view!.planets[flight.nearest]!.name;
-  $("altitude").textContent = `${distanceText(flight.altitude)} above ${near}`;
-  $("status").textContent = flight.autopilot === null ? (flight.throttle < 0 ? "Reversing" : "") : `Flying to ${flight.autopilot === STAR ? "the star" : view!.planets[flight.autopilot]!.name}`;
+  const nearName = flight.nearest === STAR ? "the star" : view!.planets[flight.nearest]!.name;
+  $("altitude").textContent = walker ? `On foot on ${nearName}, ${number(toShip())} m from the ship`
+    : ship.landed && flying() ? `Landed on ${nearName}` : `${distanceText(flight.altitude)} above ${flight.diving ? "the sea floor of " : ""}${nearName}`;
+  $("status").textContent = walker ? (walker.riding ? "Driving. Shift for full speed" : walker.flying ? "Jetpack" : walker.depth > 2.4 ? `Diving in ${LIQUIDS[view!.planets[walker.place.body]!.liquid].name}, ${number(walker.depth)} m deep, ${number(walker.clear)} m to the bottom. Space up, V down` : walker.swimming ? `Swimming in ${LIQUIDS[view!.planets[walker.place.body]!.liquid].name}. V to dive` : "")
+    : ship.landed && flying() ? (ship.diving ? "On the sea floor. R to rise" : isLiquid(ship.nearest, unit(rebase(ship.place, ship.nearest, positions).at)) ? "R or W to take off, V to dive" : "R or W to take off")
+    : ship.diving && flying() ? `Diving in ${LIQUIDS[view!.planets[ship.nearest]!.liquid].name}, ${distanceText(ship.depth)} deep. V down, R up`
+    : flight.autopilot === null ? (flight.throttle < 0 ? "Reversing" : flying() && flight.nearest !== STAR && flight.altitude < 5 ? "V to go down and land, R to rise" : "") : `${flight.site ? "Landing on" : "Flying to"} ${flight.autopilot === STAR ? "the star" : view!.planets[flight.autopilot]!.name}`;
   const away = length(sub(offset(flight.place, { body: selected, at: [0, 0, 0] }, positions), [0, 0, 0]));
-  $("away").textContent = distanceText(away - (selected === STAR ? starModel.radius : planets[selected]!.model.look.radius));
+  $("away").textContent = distanceText(selected === flight.nearest ? flight.altitude : away - (selected === STAR ? starModel.radius : planets[selected]!.model.look.radius));
   const years = clock / YEAR;
   $("date").textContent = years < 100 ? `Year ${number(Math.floor(years))}, day ${number(Math.floor((years % 1) * 365.25))}` : `Year ${number(Math.floor(years))}`;
   $("fps").textContent = `${number(1000 / frameTime)} frames a second, ${stats.calls} draw calls`;
@@ -599,7 +1255,7 @@ function adapt(passed: number): void {
 requestAnimationFrame(loop);
 
 // For measuring and for tests in the browser console.
-Object.assign(window, { universe: { stats, shipModel, starModel: () => starModel, ship, drone, pipeline, planets, frame, select, flyTo, setMode, settings, look, view: () => view, eye: () => eye, setRate: (r: number) => (rate = r),
+Object.assign(window, { universe: { stats, creatures, cities, order, planBuilding, placeBuilding, hand, crew, contest: () => contest, play, cockpit, walker: () => walker, stepOut, keys, land, rig, shipModel, starModel: () => starModel, ship, drone, pipeline, planets, frame, select, flyTo, setMode, settings, look, view: () => view, eye: () => eye, setRate: (r: number) => (rate = r),
   toStar: (body: number) => unit(scale(systemPositions(view!.star, view!.planets.map((p) => p.orbit), clock)[body]!, -1)),
   aim: (f: Flight, to: Vec, up: Vec) => f.heading.setFromRotationMatrix(new Matrix4().lookAt(new Vector3(), new Vector3(...to), new Vector3(...up))),
   snap: () => rig.copy(ship.heading),

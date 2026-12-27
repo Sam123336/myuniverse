@@ -9,6 +9,22 @@ export type Role = "producer" | "decomposer" | "grazer" | "predator" | "omnivore
  */
 export type Domain = "organic" | "silicon" | "machine";
 export type Material = "carbon" | "silicon" | "metal";
+/** What a sea is made of. */
+export type Liquid = "water" | "ammonia" | "methane" | "acid" | "sulphur" | "rock";
+/** What the crust is made of. */
+export type GroundKind = "rock" | "graphite" | "diamond" | "phosphorus" | "iron" | "silica" | "salt";
+/** How a species treats others, if a god decided it. */
+export type Nature = "protective" | "curious" | "peaceful" | "fierce";
+export type BuildingKind = "road" | "house" | "tower" | "hall" | "vehicle" | "lamp" | "monument" | "city";
+/** Something set in the landscape. Places are directions from the planet's centre. */
+export interface Building {
+  kind: BuildingKind;
+  at: [number, number, number];
+  /** End of a road. */
+  to?: [number, number, number];
+  /** Where its front looks. */
+  face?: [number, number, number];
+}
 export type Gas = "oxygen" | "carbonDioxide" | "nitrogen" | "sulfurDioxide" | "methane" | "hydrogen";
 
 export interface Planet {
@@ -22,6 +38,12 @@ export interface Planet {
     composition: Partial<Record<Gas, number>>;
   };
   regions: Region[];
+  /** Of the globe, 0..1. Without it, water: as much as the wettest region holds. */
+  sea?: { liquid: Liquid; share: number };
+  /** Without it, ordinary rock. */
+  ground?: GroundKind;
+  /** Paint chosen by its maker, "#rrggbb". */
+  colour?: string;
   /**
    * Switches on the physics engine (physics.ts). Then temperature, light and chemical energy follow
    * from physical causes, and every region needs `physics` too. Without it they are fixed numbers.
@@ -186,9 +208,12 @@ export interface Species {
   history: Snapshot[];
 }
 
+/** Great steps that evolution may take, see future.ts. */
+export type LeapId = "forest" | "giants" | "flight" | "herds" | "signals" | "tools" | "mind" | "towns";
+
 export interface WorldEvent {
   time: number;
-  type: "emerged" | "introduced" | "arrived" | "speciation" | "transformed" | "extinct" | "environment" | "diet";
+  type: "emerged" | "introduced" | "arrived" | "speciation" | "transformed" | "extinct" | "environment" | "diet" | "leap";
   speciesId?: string;
   regionId?: string;
   message: string;
@@ -205,6 +230,15 @@ export interface World {
   strains: Strain[];
   species: Record<string, Species>;
   events: WorldEvent[];
+  /** Great steps taken so far, by whom. */
+  leaps?: { id: LeapId; speciesId: string; time: number }[];
+  /** How often a player has doubled the odds of a step. */
+  nudges?: Partial<Record<LeapId, number>>;
+  /** Steps, temperaments and ages of technology given to a species; its descendants keep them. */
+  granted?: Record<string, LeapId[]>;
+  natures?: Record<string, Nature>;
+  ages?: Record<string, number>;
+  buildings?: Building[];
 }
 
 export interface Config {

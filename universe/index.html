@@ -13,13 +13,24 @@ html,body{height:100%;margin:0;overflow:hidden;background:#000;color:var(--ink);
 #view{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}#view:active{cursor:grabbing}
 button,select,input{font:inherit;color:inherit}
 button,select{min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:5px;background:rgb(243 239 232/.07);cursor:pointer}
-button:hover,select:hover{background:rgb(243 239 232/.15)}option{background:#17181b}
+button:hover,select:hover{background:rgb(243 239 232/.15)}option{background:#17181b}button:disabled{opacity:.42;cursor:default}[data-nature][aria-pressed=true]{border-color:var(--act);background:rgb(240 180 106/.18)}
 button.main{background:var(--act);border-color:var(--act);color:var(--actink);font-weight:600}button.main:hover{background:#f7c787}
 :focus-visible{outline:2px solid var(--act);outline-offset:2px}
 h1,h2{font-family:"Barlow Semi Condensed",Barlow,sans-serif;font-weight:600;margin:0;line-height:1.1}
 .panel{position:fixed;background:var(--glass);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
-#world{top:16px;right:16px;width:290px;max-height:calc(100dvh - 32px);overflow:auto}
-#list{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}#list button[aria-pressed=true]{background:var(--ink);color:#17181b;border-color:var(--ink)}
+#world{top:16px;right:16px;width:290px;max-height:calc(100dvh - 96px);overflow:auto}
+input:is([type=search],[type=password]){min-height:40px;width:100%;padding:0 12px;border:1px solid var(--line);border-radius:5px;background:rgb(243 239 232/.07)}::placeholder{color:var(--soft);opacity:1}
+#finder{margin-bottom:14px}#found{margin-top:6px;max-height:min(420px,55dvh);overflow:auto;border:1px solid var(--line);border-radius:5px;background:#17181b}#found .group{padding:8px 12px 4px;font-size:14px}
+#found [role=option]{padding:7px 12px;display:grid;line-height:1.3;cursor:pointer}#found [role=option]:is(:hover,[aria-selected=true]){background:rgb(240 180 106/.18)}#found span{color:var(--soft);font-size:14px}
+#me{display:flex;align-items:center;gap:8px}#me.known::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--mine)}#friends:empty,#loginnote:empty,#reached:empty,#leanings:empty{display:none}
+#prospects{display:grid;gap:10px}.prospect{display:grid;grid-template-columns:1fr auto auto;gap:2px 8px;align-items:center;line-height:1.3}.prospect button{min-height:30px;padding:0 9px}.prospect .bar{grid-column:1/-1;height:4px;border-radius:2px;background:rgb(243 239 232/.16)}.prospect i{display:block;height:100%;border-radius:2px;background:var(--act)}.prospect small{grid-column:1/-1;color:var(--soft);font-size:14px}.prospect span{font-variant-numeric:tabular-nums}
+#leanings{font-size:14px;display:grid;gap:3px}
+#guide-arrow{position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;display:grid;justify-items:center;gap:2px;font-size:14px;line-height:1.2;text-align:center;text-shadow:0 0 4px #000,0 0 2px #000;white-space:nowrap;margin:-34px 0 0 -70px;width:140px}#guide-arrow svg{width:26px;height:26px;fill:var(--act);filter:drop-shadow(0 0 3px #000)}
+#nose{position:fixed;left:-11px;top:-11px;width:22px;height:22px;visibility:hidden;pointer-events:none;stroke:var(--ink);stroke-width:1.6;fill:none;filter:drop-shadow(0 0 2px #000)}
+#contest{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--glass);border:1px solid var(--line);border-radius:8px;padding:10px 16px;text-align:center;min-width:230px;max-width:calc(100vw - 24px)}#contest b{font:600 26px/1.1 "Barlow Semi Condensed",Barlow,sans-serif;font-variant-numeric:tabular-nums;display:block}#contest ol{margin:8px 0;padding:0;list-style:none;display:grid;gap:3px;text-align:left}#contest li{display:flex;justify-content:space-between;gap:16px}
+#mates{position:fixed;inset:0;pointer-events:none;overflow:hidden}.mate b{color:var(--mine)!important}.mate{align-items:baseline}
+#away-box ul{margin:0;padding-left:18px;display:grid;gap:6px}
+form{display:grid;gap:14px}input[type=color]{width:64px;height:40px;padding:3px;border:1px solid var(--line);border-radius:5px;background:none}
 #world h2{font-size:26px}#away{color:var(--soft);font-variant-numeric:tabular-nums}
 dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:12px 0 14px}dt{color:var(--soft)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
 #fly{width:100%;min-height:40px}
@@ -28,14 +39,32 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:12px 0 14px}d
 #gauge{width:220px;height:4px;margin:9px 0 8px;background:rgb(243 239 232/.22);border-radius:2px;overflow:hidden}
 #throttle{height:100%;background:var(--act);transform-origin:left;transform:scaleX(0)}
 #status{min-height:21px;color:var(--act);font-weight:500}
-#tools{position:fixed;left:16px;top:16px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-height:calc(100dvh - 190px)}
+#tools{position:fixed;left:16px;top:16px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-height:calc(100dvh - 190px);overflow-y:auto;scrollbar-width:thin}#tools>*{flex:none}
 #tools>.row{background:var(--glass);border:1px solid var(--line);border-radius:8px;padding:8px 10px 8px 14px}
 .row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
 #date{font-variant-numeric:tabular-nums;min-width:7.5em;font-weight:500}
-details{background:var(--glass);border:1px solid var(--line);border-radius:8px;width:290px;overflow:auto}
+details{background:var(--glass);border:1px solid var(--line);border-radius:8px;width:290px}
 summary{padding:9px 14px;cursor:pointer;font-weight:500}details>div{padding:2px 14px 14px;display:grid;gap:12px}
 label{display:grid;gap:5px}label.check{display:flex;gap:9px;align-items:center}
 input[type=range]{width:100%;margin:0;accent-color:var(--act)}input[type=checkbox]{width:17px;height:17px;accent-color:var(--act);margin:0}
+#handnote:empty,#coming:empty,#savenote:empty,#buildnote:empty{display:none}
+#handnote,#buildnote{color:var(--act)}
+#species{display:grid;gap:6px}#species button{height:auto;padding:7px 10px;text-align:left;display:grid;line-height:1.3}#species span{color:var(--soft);font-size:14px}
+#species button[aria-pressed=true]{border-color:var(--act);background:rgb(240 180 106/.14)}
+#universes{display:grid;gap:6px}#universes a{display:grid;padding:7px 10px;border:1px solid var(--line);border-radius:5px;color:var(--ink);text-decoration:none;line-height:1.3}#universes a:hover{background:rgb(243 239 232/.12)}#universes span{color:var(--soft);font-size:14px}#onlinenote:empty{display:none}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.grid button{padding:0 6px}
+#events{margin:0;padding:0;list-style:none;display:grid;gap:5px;font-size:14px;color:var(--soft)}
+#powers{display:grid;gap:12px}#soul:empty{display:none}#site{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--glass);border:1px solid var(--line);border-radius:8px;padding:8px 10px 8px 14px;max-width:calc(100vw - 24px);justify-content:center}.controller #site{bottom:215px}.touch #site{bottom:calc(var(--b) + 322px)}
+#step{position:fixed;right:20px;bottom:18px;min-height:44px;padding:0 20px}.touch #step{right:auto;left:50%;transform:translateX(-50%);bottom:calc(var(--b) + 270px)}
+#company:empty{display:none}#company{max-width:min(420px,60vw);margin-bottom:4px}.foot #gauge{display:none}.walk,.foot .fly,.foot #go{display:none}.foot .walk{display:block}
+#go{display:grid;gap:8px}#land{min-height:40px}
+.between{justify-content:space-between}output{color:var(--soft);font-variant-numeric:tabular-nums}
+dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:8px;background:#131417;color:var(--ink);overflow:auto}dialog::backdrop{background:rgb(0 0 0/.6)}
+dialog>div{padding:20px;display:grid;gap:16px}dialog h2{font-size:26px}dialog p{margin:0;color:var(--soft)}
+#planets{display:grid;gap:12px}fieldset{margin:0;border:1px solid var(--line);border-radius:6px;padding:12px;display:grid;gap:10px}
+input[type=text]{min-height:36px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:rgb(243 239 232/.07);flex:1 1 130px}
+#foot{position:sticky;bottom:0;background:#131417;padding:12px 0 0;margin-bottom:-4px}
+#startover{position:fixed;left:50%;bottom:20%;transform:translateX(-50%);z-index:3;color:var(--ink)}
 .soft{color:var(--soft)}#skipnote:empty{display:none}
 kbd{font:500 13px Barlow,sans-serif;border:1px solid var(--line);border-radius:4px;padding:1px 6px;background:rgb(243 239 232/.08);white-space:nowrap}
 #keys{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;align-items:center}
@@ -43,7 +72,9 @@ kbd{font:500 13px Barlow,sans-serif;border:1px solid var(--line);border-radius:4
 .label{position:absolute;left:0;top:0;visibility:hidden;pointer-events:auto;min-height:0;border:0;background:none;padding:7px 8px;margin-left:-8px;display:flex;gap:7px;font-size:14px;line-height:1.2;text-shadow:0 0 4px #000,0 0 2px #000;white-space:nowrap;color:var(--soft)}
 .label b{font-weight:600;color:var(--ink)}.label:hover{background:rgb(243 239 232/.12)}.label.chosen b{color:var(--act)}
 #loading{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#000;font-size:18px;padding:24px}
-body.bare :is(.panel,#tools,#pilot,#labels,#pad,#menu){display:none}
+.inside #pilot>div:first-child,.inside #gauge{display:none}
+body.playing :is(#world,#tools,#labels,#menu){display:none}
+body.bare :is(#guide-arrow,#nose,#contest,#mates,.panel,#step,#tools,#pilot,#labels,#pad,#menu,#site){display:none}
 .touchonly,#touchkeys{display:none}
 /* Phones and tablets */
 .touch{--l:max(12px,env(safe-area-inset-left));--r:max(12px,env(safe-area-inset-right));--t:max(12px,env(safe-area-inset-top));--b:max(14px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
@@ -53,10 +84,10 @@ body.bare :is(.panel,#tools,#pilot,#labels,#pad,#menu){display:none}
 .touch :is(#tools>.row,details){width:100%;background:rgb(14 15 18/.92);flex:none}
 .touch #keys{display:none}.touch #touchkeys{display:grid;gap:8px}
 .touch #world{background:rgb(14 15 18/.9);top:var(--t);right:var(--r);width:min(300px,calc(100vw - var(--l) - var(--r) - 86px));max-height:calc(100dvh - var(--t) - 210px);padding:10px;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
-.touch #list{grid-column:1/-1;flex-wrap:nowrap;overflow-x:auto;margin:0 0 6px;scrollbar-width:none}.touch #list button{flex:none}
+.touch #finder{grid-column:1/-1;margin:0 0 6px}.touch #contest{top:auto;bottom:calc(var(--b) + 330px)}
 .touch #name{font-size:20px}.touch #away{grid-row:3;font-size:14px}.touch #more{grid-row:2/4;grid-column:2}
-.touch #facts{display:none;grid-column:1/-1;margin:8px 0 4px}.touch.facts #facts{display:grid}.touch #fly{grid-column:1/-1;margin-top:8px}
-.touch #pad{display:block}
+.touch #facts{display:none;grid-column:1/-1;margin:8px 0 4px}.touch.facts #facts{display:grid}.touch #go{margin-top:8px;grid-column:1/-1;grid-template-columns:1fr 1fr}.touch #land{padding:0 6px}
+.touch #pad,.controller #pad{display:block}.controller:not(.touch){--l:12px;--r:12px;--b:14px}.controller:not(.touch) #pilot{left:180px}.controller:not(.touch) #step{right:130px}.controller:not(.touch) #thrust button{min-height:40px}.controller:not(.touch) #world{max-height:calc(100dvh - 275px)}
 #stick{position:fixed;left:calc(var(--l) + 8px);bottom:calc(var(--b) + 6px);width:132px;height:132px;border-radius:50%;background:rgb(14 15 18/.4);border:1px solid rgb(243 239 232/.35);touch-action:none;display:grid;place-items:center}
 #knob{width:56px;height:56px;border-radius:50%;background:rgb(243 239 232/.75);pointer-events:none}
 #thrust{position:fixed;right:calc(var(--r) + 4px);bottom:calc(var(--b) + 6px);display:grid;gap:8px;width:96px}
@@ -68,7 +99,9 @@ body.bare :is(.panel,#tools,#pilot,#labels,#pad,#menu){display:none}
 </head>
 <body>
 <canvas id="view" aria-label="Space seen from behind your ship"></canvas>
-<div id="labels"></div>
+<div id="labels"></div><div id="mates" aria-hidden="true"></div>
+<svg id="nose" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="4"/><path d="M0 11h6M16 11h6M11 0v6"/></svg>
+<div id="guide-arrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 22 21 12 16 2 21z"/></svg><b></b><span></span></div>
 <button type="button" id="menu" class="touchonly" aria-expanded="false" aria-controls="tools">Menu</button>
 <div id="tools">
   <div class="row"><span id="date"></span>
@@ -76,18 +109,60 @@ body.bare :is(.panel,#tools,#pilot,#labels,#pad,#menu){display:none}
       <option value="0">Time stopped</option><option value="0.000001">Real time</option><option value="0.0036" selected>1 hour a second</option>
       <option value="0.0864">1 day a second</option><option value="0.864">10 days a second</option>
     </select>
-    <button type="button" id="camera">Ship camera</button></div>
+    <button type="button" id="camera">Outside view</button></div>
+  <div class="row"><button type="button" id="me"></button><span id="friends" class="soft" role="status"></span></div>
+  <div class="row"><button type="button" id="create" class="main">Build a star system</button><button type="button" id="again">Start over</button><span id="savenote" class="soft" role="status"></span></div>
+  <details id="onlinebox"><summary>Save online</summary><div>
+    <label>Name of your universe<input type="text" id="universename" maxlength="40"></label>
+    <button type="button" id="saveonline">Save this universe online</button><div id="onlinenote" class="soft" role="status"></div></div></details>
+  <details id="futurebox"><summary>What may evolve next</summary><div>
+    <div class="soft">Chance within the next million years. A real day away from here is a million years.</div>
+    <div id="prospects"></div><div id="reached" class="soft"></div><div id="leanings"></div></div></details>
+  <details id="lifebox"><summary id="lifetitle">Life</summary><div>
+    <div id="species" role="group" aria-label="Species"></div>
+    <div id="guide"><div class="soft">Urge the chosen species to</div><div class="grid">
+      <button type="button" data-urge="hunt">Hunt</button><button type="button" data-urge="graze">Graze</button><button type="button" data-urge="scavenge">Scavenge</button>
+      <button type="button" data-urge="grow">Grow bigger</button><button type="button" data-urge="shrink">Grow smaller</button><button type="button" data-urge="breed">Breed faster</button>
+      <button type="button" data-urge="armour">Grow armour</button><button type="button" data-urge="roam">Move faster</button><button type="button" data-urge="adapt">Adapt to its home</button><button type="button" data-urge="spread">Spread out</button></div>
+      <div class="row" id="sendrow" style="margin-top:12px"><button type="button" id="send">Send some to</button><select id="target" aria-label="Planet to send life to"></select></div></div>
+    <div id="coming" class="soft"></div><ul id="events" aria-label="What happened lately"></ul></div></details>
+  <details id="shapebox"><summary id="shapetitle">Reshape</summary><div>
+    <div class="grid"><button type="button" data-work="brighten">More sunlight</button><button type="button" data-work="dim">Less sunlight</button>
+      <button type="button" data-work="thicken">Add CO₂</button><button type="button" data-work="thin">Remove CO₂</button></div>
+    <label>Region<select id="region"></select></label>
+    <div class="grid"><button type="button" data-work="rain">Wetter</button><button type="button" data-work="dry">Drier</button><button type="button" data-work="meteor">Drop a meteor</button></div>
+    <label>Turn the sea into<select id="liquid"></select></label>
+    <p id="recipe"></p>
+    <button type="button" id="react">Start the reaction</button>
+    <div class="grid"><select id="domain" aria-label="Kind of life"><option value="organic">Carbon</option><option value="silicon">Silicon</option><option value="machine">Machine</option></select>
+      <select id="role" aria-label="Way of living"><option value="producer">Producer</option><option value="grazer">Grazer</option><option value="predator">Hunter</option><option value="decomposer">Scavenger</option></select></div>
+    <button type="button" id="release">Release it in this region</button></div></details>
+  <details id="godbox"><summary>Your powers</summary><div>
+    <div id="mortal" class="soft" hidden>Only the owner of a universe has powers in it. Save it under a name to get your own copy.</div>
+    <div id="powers">
+      <label>Species<select id="chosen"></select></label><div id="soul" class="soft"></div>
+      <div class="grid"><button type="button" data-power="awaken">Give it a mind</button><button type="button" data-power="teach">Teach next age</button>
+        <button type="button" data-nature="protective">Protective</button><button type="button" data-nature="curious">Curious</button><button type="button" data-nature="peaceful">Peaceful</button><button type="button" data-nature="fierce">Fierce</button>
+        <button type="button" data-power="bless">Double them</button><button type="button" data-power="smite">Strike down</button></div>
+      <label>Turn the ground into<select id="ground"></select></label><p id="crust"></p>
+      <button type="button" id="transmute">Change the ground</button>
+      <div class="soft">Build where you stand. Land and step out first.</div>
+      <div class="grid"><button type="button" data-build="road">Road</button><button type="button" data-build="house">House</button><button type="button" data-build="tower">Tower</button><button type="button" data-build="hall">Hall</button>
+        <button type="button" data-build="vehicle">Vehicle</button><button type="button" data-build="lamp">Lamp</button><button type="button" data-build="monument">Monument</button><button type="button" data-build="city">Whole city</button></div>
+      <button type="button" id="unbuild">Remove what is nearest</button></div></div></details>
+  <div id="handnote" class="row" role="status"></div>
   <details><summary>Skip through time</summary><div>
-    <div class="row"><button type="button" data-skip="1000">1,000 years</button><button type="button" data-skip="1000000">1 million</button><button type="button" data-skip="100000000">100 million</button></div>
+    <div class="row"><button type="button" data-skip="1">1 year</button><button type="button" data-skip="10">10 years</button><button type="button" data-skip="100">100 years</button><button type="button" data-skip="1000">1,000 years</button><button type="button" data-skip="1000000">1 million</button><button type="button" data-skip="100000000">100 million</button></div>
     <div id="skipnote" class="soft" role="status"></div></div></details>
   <details><summary>Controls</summary><div id="keys">
     <span><kbd>W</kbd> <kbd>S</kbd></span><span>Throttle up, down and reverse</span>
     <span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></span><span>Steer</span>
     <span><kbd>Q</kbd> <kbd>E</kbd></span><span>Roll</span><span><kbd>Space</kbd></span><span>Brake</span>
-    <span><kbd>1</kbd> to <kbd>9</kbd></span><span>Choose a planet</span><span><kbd>F</kbd></span><span>Fly there by itself</span>
-    <span><kbd>C</kbd></span><span>Ship camera or free camera</span><span>Drag, scroll</span><span>Look around, move back</span>
-    <span><kbd>H</kbd></span><span>Hide or show panels</span></div>
-    <div id="touchkeys"><span>Stick: steer.</span><span>Faster and Slower: hold to change the throttle. Slower also reverses.</span><span>Drag the view: look around. Pinch: move closer or back.</span><span>Tap a world, then Fly there.</span></div></details>
+    <span><kbd>1</kbd> to <kbd>9</kbd></span><span>Choose a planet</span><span><kbd>F</kbd></span><span>Fly there by itself</span><span><kbd>R</kbd> <kbd>V</kbd></span><span>Rise, or go down and land</span><span><kbd>G</kbd></span><span>Step out of the landed ship, get in, or drive a vehicle</span><span><kbd>B</kbd> <kbd>X</kbd></span><span>Build what you chose under Your powers, or stop</span><span><kbd>L</kbd></span><span>Land by itself where life is</span>
+    <span>On foot</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> run, <kbd>Space</kbd> jump, held: jetpack</span><span><kbd>C</kbd></span><span>View: behind, cockpit, free</span><span>Drag, scroll</span><span>Look around, move back</span>
+    <span><kbd>H</kbd></span><span>Hide or show panels</span><span>Gamepad</span><span>Left stick steers, triggers throttle, Y steps out, B goes down</span></div>
+    <div class="row" style="padding-top:0"><label class="check"><input type="checkbox" id="controller">Show the controller on screen</label></div>
+    <div id="touchkeys"><span>Stick: steer.</span><span>Faster and Slower: hold to change the throttle. Slower also reverses.</span><span>Drag the view: look around. Pinch: move closer or back.</span><span>Tap a world, then Fly there.</span><span>Near the ground, hold Down to land, then Step out. On foot the stick walks, pushed fully it runs.</span></div></details>
   <details><summary>Graphics</summary><div>
     <label>Quality<select id="quality"><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="cinematic">Cinematic</option></select></label>
     <label class="check"><input type="checkbox" id="adaptive">Lower the resolution when slow</label>
@@ -95,15 +170,40 @@ body.bare :is(.panel,#tools,#pilot,#labels,#pad,#menu){display:none}
     <label>Glow<input type="range" id="bloom" min="0" max="2" step="0.1"></label>
     <div id="fps" class="soft"></div></div></details>
 </div>
-<div class="panel" id="world"><div id="list" role="group" aria-label="Star and planets"></div>
-  <h2 id="name"></h2><div id="away"></div><button type="button" id="more" class="touchonly" aria-expanded="false" aria-controls="facts">Facts</button><dl id="facts"></dl><button type="button" class="main" id="fly">Fly there</button></div>
+<div class="panel" id="world"><div id="finder"><input type="search" id="search" role="combobox" aria-expanded="false" aria-controls="found" aria-autocomplete="list" aria-label="Search planets and universes" placeholder="Search planets, universes" autocomplete="off" maxlength="40"><div id="found" role="listbox" aria-label="Search results" hidden></div></div>
+  <h2 id="name"></h2><div id="away"></div><button type="button" id="more" class="touchonly" aria-expanded="false" aria-controls="facts">Facts</button><dl id="facts"></dl><div id="go"><button type="button" class="main" id="fly">Fly there</button><button type="button" id="land">Land for me</button></div><button type="button" id="play" style="width:100%;margin-top:8px;grid-column:1/-1"></button></div>
+<div id="contest" hidden><b id="clock"></b><div id="task"></div><ol id="best"></ol><button type="button" id="giveup">Stop</button></div>
 <div id="pilot"><div><span id="speed">0</span><span id="unit">km/s</span></div>
   <div id="gauge" role="meter" aria-label="Throttle" aria-valuemin="-30" aria-valuemax="100" aria-valuenow="0"><div id="throttle"></div></div>
-  <div id="altitude"></div><div id="status"></div></div>
+  <div id="company"></div><div id="altitude"></div><div id="status"></div></div>
+<div id="site" class="row" hidden><span id="sitenote"></span><button type="button" id="place" class="main">Build here (B)</button><button type="button" id="stopbuilding">Stop (X)</button></div>
+<button type="button" id="step" class="main" hidden>Step out (G)</button>
 <div id="pad" class="touchonly">
   <div id="stick" role="application" aria-label="Steering stick"><div id="knob"></div></div>
-  <div id="thrust"><button type="button" data-key="KeyW">Faster</button><button type="button" data-key="KeyS">Slower</button><button type="button" data-key="Space">Brake</button></div>
+  <div id="thrust"><button type="button" class="fly" data-key="KeyR">Up</button><button type="button" class="fly" data-key="KeyV">Down</button><button type="button" class="fly" data-key="KeyW">Faster</button><button type="button" class="fly" data-key="KeyS">Slower</button><button type="button" class="fly" data-key="Space">Brake</button><button type="button" class="walk" data-key="Space">Jump</button><button type="button" class="walk" data-key="KeyV">Dive</button></div>
 </div>
+<dialog id="builder" aria-labelledby="buildtitle"><div>
+  <h2 id="buildtitle">Build a star system</h2>
+  <p>You choose the causes. Temperature, climate and which life survives follow from physics and chemistry.</p>
+  <label><span class="row between">Mass of the star<output id="starsize"></output></span><input type="range" id="starmass" min="0.4" max="1.6" step="0.05"></label>
+  <div id="planets"></div>
+  <div class="row"><select id="kind" aria-label="Kind of planet to add"></select><button type="button" id="addplanet">Add planet</button></div>
+  <div id="foot"><div id="buildnote" role="alert"></div><div class="row" style="margin-top:8px"><button type="button" id="build" class="main">Create and visit</button><button type="button" id="closebuilder">Cancel</button></div></div>
+</div></dialog>
+<dialog id="login" aria-labelledby="logintitle"><div>
+  <h2 id="logintitle">Your pilot</h2>
+  <div id="loginforms"><form id="loginform">
+    <p>With a pilot you get your own ship and suit in your colour, meet others who are in the same universe, and save yours for them to visit.</p>
+    <label>Pilot name<input type="text" id="pilotname" autocomplete="username" maxlength="20" required></label>
+    <label>Password, at least 8 characters<input type="password" id="password" autocomplete="current-password" minlength="8" maxlength="200" required></label>
+    <div class="row"><button type="submit" value="login" class="main">Log in</button><button type="submit" value="join">Create new pilot</button></div>
+  </form></div>
+  <label>Colour of your ship and suit<input type="color" id="colour"></label>
+  <div id="account" class="row"><button type="button" id="paint" class="main">Repaint</button><button type="button" id="logout">Log out</button></div>
+  <div id="loginnote" role="alert"></div><div class="row"><button type="button" id="closelogin">Close</button></div>
+</div></dialog>
+<dialog id="away-box" aria-labelledby="awaytitle"><div><h2 id="awaytitle"></h2><p id="awaytext"></p><ul id="awaylist"></ul><div class="row"><button type="button" class="main" id="closeaway">See for yourself</button></div></div></dialog>
+<a id="startover" href="./" hidden>Go to the standard system</a>
 <div id="loading" role="status">Growing a star system and its first life…</div>
 <script type="module" src="./main.ts"></script>
 </body>

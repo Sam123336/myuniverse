@@ -7,7 +7,8 @@ import { advance, createWorld } from "./index.ts";
 import { bestOrigin, emerge, generateOrganism } from "./origin.ts";
 import { kelvin, SECONDS_PER_CYCLE, settleClimate } from "./physics.ts";
 import { random, type RandomState } from "./rng.ts";
-import type { Config, Planet, Region, World } from "./types.ts";
+import { layGround } from "./ground.ts";
+import type { Config, GroundKind, Planet, Region, World } from "./types.ts";
 
 export interface GeneratorOptions {
   /**
@@ -18,6 +19,8 @@ export interface GeneratorOptions {
   /** Set by the star system the planet belongs to; otherwise drawn from the seed. */
   starTemperature?: number;
   starlight?: number;
+  /** Causes chosen by a designer instead of drawn from the seed. The climate still follows from them. */
+  causes?: Partial<{ name: string; gravity: number; pressure: number; water: number; heat: number; ground: GroundKind }>;
 }
 
 /** Suitability (see originSuitability) below which a planet counts as hopeless. */
@@ -58,20 +61,26 @@ export function generatePlanet(seed: number, options: GeneratorOptions = {}): Pl
   /** Evenly spread over orders of magnitude. */
   const spread = (lo: number, hi: number) => lo * (hi / lo) ** random(rng);
 
-  const name = Array.from({ length: 2 + Math.floor(random(rng) * 2) }, () => SYLLABLES[Math.floor(random(rng) * SYLLABLES.length)]).join("");
-  const gravity = spread(0.3, 2.5);
+  const { causes = {} } = options;
+  const drawnName = Array.from({ length: 2 + Math.floor(random(rng) * 2) }, () => SYLLABLES[Math.floor(random(rng) * SYLLABLES.length)]).join("");
+  const name = causes.name ?? drawnName;
+  const drawnGravity = spread(0.3, 2.5);
+  const gravity = causes.gravity ?? drawnGravity;
   // Always draw both, so that a seed gives the same rock around any star.
   const [ownTemperature, ownLight] = [between(3000, 9000), spread(8000, 500000)];
   const { starTemperature = ownTemperature, starlight = ownLight } = options;
   const albedo = between(0.1, 0.5);
   // Heavy planets hold on to more air.
-  const pressure = spread(0.01, 6) * gravity;
+  const drawnPressure = spread(0.01, 6) * gravity;
+  const pressure = causes.pressure ?? drawnPressure;
   const carbonDioxide = between(0, 0.95);
   const rest = 1 - carbonDioxide;
   const methane = rest * between(0, 0.05);
   const sulfurDioxide = rest * between(0, 0.2);
-  const inventory = random(rng);
-  const heat = spread(0.3, 6);
+  const drawnWater = random(rng);
+  const inventory = causes.water ?? drawnWater;
+  const drawnHeat = spread(0.3, 6);
+  const heat = causes.heat ?? drawnHeat;
   const minerals = { carbon: spread(5000, 200000), silicon: spread(20000, 400000), metal: spread(5000, 200000) };
   // Thin air lets radiation through, and hot stars send more of it.
   const exposure = Math.min(0.9, (Math.min(1, starTemperature / 9000) ** 2 * 0.9) / (1 + 4 * pressure));
@@ -102,6 +111,8 @@ export function generatePlanet(seed: number, options: GeneratorOptions = {}): Pl
       region("springs", ["deep"], 0, heat * between(15, 100)),
     ],
   };
+
+  if (causes.ground) layGround(draft, causes.ground);
 
   const finish = () => {
     const planet = settleClimate(draft, 800);
