@@ -54,8 +54,8 @@ input[type=range]{width:100%;margin:0;accent-color:var(--act)}input[type=checkbo
 #universes{display:grid;gap:6px}#universes a{display:grid;padding:7px 10px;border:1px solid var(--line);border-radius:5px;color:var(--ink);text-decoration:none;line-height:1.3}#universes a:hover{background:rgb(243 239 232/.12)}#universes span{color:var(--soft);font-size:14px}#onlinenote:empty{display:none}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.grid button{padding:0 6px}
 #events{margin:0;padding:0;list-style:none;display:grid;gap:5px;font-size:14px;color:var(--soft)}
-#powers{display:grid;gap:12px}#soul:empty{display:none}#site{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--glass);border:1px solid var(--line);border-radius:8px;padding:8px 10px 8px 14px;max-width:calc(100vw - 24px);justify-content:center}.controller #site{bottom:215px}.touch #site{bottom:calc(var(--b) + 322px)}
-#step{position:fixed;right:20px;bottom:18px;min-height:44px;padding:0 20px}.touch #step{right:auto;left:50%;transform:translateX(-50%);bottom:calc(var(--b) + 270px)}
+#powers{display:grid;gap:12px}#soul:empty{display:none}#site{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:var(--glass);border:1px solid var(--line);border-radius:8px;padding:8px 10px 8px 14px;max-width:calc(100vw - 24px);justify-content:center}.controller #site{bottom:215px}
+#step{position:fixed;right:20px;bottom:18px;min-height:44px;padding:0 20px}
 #company:empty{display:none}#company{max-width:min(420px,60vw);margin-bottom:4px}.foot #gauge{display:none}.walk,.foot .fly,.foot #go{display:none}.foot .walk{display:block}
 #go{display:grid;gap:8px}#land{min-height:40px}
 .between{justify-content:space-between}output{color:var(--soft);font-variant-numeric:tabular-nums}
@@ -74,27 +74,37 @@ kbd{font:500 13px Barlow,sans-serif;border:1px solid var(--line);border-radius:4
 #loading{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#000;font-size:18px;padding:24px}
 .inside #pilot>div:first-child,.inside #gauge{display:none}
 body.playing :is(#world,#tools,#labels,#menu){display:none}
-body.bare :is(#guide-arrow,#nose,#contest,#mates,.panel,#step,#tools,#pilot,#labels,#pad,#menu,#site){display:none}
+body.bare :is(#guide-arrow,#nose,#contest,#mates,.panel,#step,#tools,#pilot,#labels,#pad,#menu,#look,#site){display:none}
 .touchonly,#touchkeys{display:none}
-/* Phones and tablets */
-.touch{--l:max(12px,env(safe-area-inset-left));--r:max(12px,env(safe-area-inset-right));--t:max(12px,env(safe-area-inset-top));--b:max(14px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
-.touch button,.touch select{min-height:44px;touch-action:manipulation}.touch .label{min-height:0}
-.touch :is(#menu,#more){display:block}.touch #menu{position:fixed;left:var(--l);top:var(--t);background:var(--glass);z-index:2}
-.touch #tools{display:none;left:var(--l);top:calc(var(--t) + 52px);width:min(310px,calc(100vw - var(--l) - var(--r)));max-height:calc(100dvh - var(--t) - var(--b) - 52px);overflow:auto;z-index:2}.touch.menu #tools{display:flex}
-.touch :is(#tools>.row,details){width:100%;background:rgb(14 15 18/.92);flex:none}
-.touch #keys{display:none}.touch #touchkeys{display:grid;gap:8px}
-.touch #world{background:rgb(14 15 18/.9);top:var(--t);right:var(--r);width:min(300px,calc(100vw - var(--l) - var(--r) - 86px));max-height:calc(100dvh - var(--t) - 210px);padding:10px;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
-.touch #finder{grid-column:1/-1;margin:0 0 6px}.touch #contest{top:auto;bottom:calc(var(--b) + 330px)}
-.touch #name{font-size:20px}.touch #away{grid-row:3;font-size:14px}.touch #more{grid-row:2/4;grid-column:2}
-.touch #facts{display:none;grid-column:1/-1;margin:8px 0 4px}.touch.facts #facts{display:grid}.touch #go{margin-top:8px;grid-column:1/-1;grid-template-columns:1fr 1fr}.touch #land{padding:0 6px}
-.touch #pad,.controller #pad{display:block}.controller:not(.touch){--l:12px;--r:12px;--b:14px}.controller:not(.touch) #pilot{left:180px}.controller:not(.touch) #step{right:130px}.controller:not(.touch) #thrust button{min-height:40px}.controller:not(.touch) #world{max-height:calc(100dvh - 275px)}
-#stick{position:fixed;left:calc(var(--l) + 8px);bottom:calc(var(--b) + 6px);width:132px;height:132px;border-radius:50%;background:rgb(14 15 18/.4);border:1px solid rgb(243 239 232/.35);touch-action:none;display:grid;place-items:center}
+/* The controller on screen: a stick on the left, round buttons under the right thumb */
+.touch #pad,.controller #pad{display:block}.controller:not(.touch){--l:12px;--r:12px;--b:14px}.controller:not(.touch) #pilot{left:180px}.controller:not(.touch) #step{right:265px}.controller:not(.touch) #world{max-height:calc(100dvh - 275px)}
+#stick{position:fixed;left:calc(var(--l) + 14px);bottom:calc(var(--b) + 8px);width:132px;height:132px;border-radius:50%;background:rgb(14 15 18/.32);border:1px solid rgb(243 239 232/.35);touch-action:none;display:grid;place-items:center}
 #knob{width:56px;height:56px;border-radius:50%;background:rgb(243 239 232/.75);pointer-events:none}
-#thrust{position:fixed;right:calc(var(--r) + 4px);bottom:calc(var(--b) + 6px);display:grid;gap:8px;width:96px}
-#thrust button{background:rgb(14 15 18/.55);border-color:rgb(243 239 232/.35);touch-action:none;font-weight:500}#thrust button:active{background:var(--act);color:var(--actink)}
-.touch #pilot{left:calc(var(--l) + 160px);bottom:var(--b)}.touch #speed{font-size:30px}.touch #unit{font-size:14px}.touch #gauge{width:120px;margin:6px 0}.touch #pilot{font-size:13px}
-@media (max-width:560px){.touch #pilot{left:calc(var(--l) + 8px);bottom:calc(var(--b) + 150px)}}
-@media (max-height:480px){.touch #world{max-height:calc(100dvh - var(--t) - 178px);width:min(330px,44vw)}}
+.round{position:fixed;width:54px;height:54px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;background:rgb(14 15 18/.45);border-color:rgb(243 239 232/.4);touch-action:none}
+.round svg{width:54%;height:54%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}.round:active{background:var(--act);color:var(--actink)}
+#pad .round{right:calc(var(--r) + var(--x));bottom:calc(var(--b) + var(--y))}.round.big{width:78px;height:78px}body:not(.touch) :is(#menu,#look){display:none}
+body:not(.low) #pad .near,.foot #pad .fly,body:not(.foot) #pad .walk{display:none}.foot #pad .walk{display:grid}body.foot:not(.wet) #pad .sea,body.riding #pad .walk{display:none}
+/* Phones and tablets, always sideways. Held upright, the page is turned a quarter and its sides change places. */
+body{--w:100vw;--h:100dvh}
+.touch{--l:max(12px,env(safe-area-inset-left));--r:max(12px,env(safe-area-inset-right));--t:max(10px,env(safe-area-inset-top));--b:max(12px,env(safe-area-inset-bottom));-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+.turned{--w:100dvh;--h:100vw;--l:max(12px,env(safe-area-inset-top));--r:max(12px,env(safe-area-inset-bottom));--t:max(10px,env(safe-area-inset-right));--b:max(12px,env(safe-area-inset-left));position:fixed;left:0;top:0;width:var(--w);height:var(--h);transform-origin:0 0;transform:translateX(100vw) rotate(90deg)}
+.touch dialog{width:min(620px,calc(var(--w) - 24px));max-width:none;max-height:calc(var(--h) - 24px)}.turned dialog{position:fixed;inset:auto;left:50%;top:50%;margin:0;transform:translate(-50%,-50%) rotate(90deg)}
+.touch :is(button,select){min-height:44px;touch-action:manipulation}.touch .label{min-height:0}.touch .round{min-height:0;touch-action:none}
+.touch .key,.touch #keys{display:none}.touch #touchkeys{display:grid;gap:8px}
+.touch :is(#menu,#look){display:grid;width:44px;height:44px;top:var(--t);z-index:2}.touch #menu{left:var(--l)}.touch #look{right:var(--r)}
+.touch #tools{display:none;left:var(--l);top:calc(var(--t) + 52px);width:min(330px,calc(var(--w) - var(--l) - var(--r)));max-height:calc(var(--h) - var(--t) - var(--b) - 52px);z-index:2}.touch.menu #tools{display:flex}
+.touch :is(#tools>.row,details){width:100%;background:rgb(14 15 18/.92);flex:none}
+.touch #world{top:var(--t);right:auto;left:50%;transform:translateX(-50%);width:auto;max-width:44vw;max-width:calc(var(--w) * .44);padding:5px 16px;display:flex;gap:10px;align-items:baseline;white-space:nowrap;background:rgb(14 15 18/.45);border-radius:20px;overflow:hidden;z-index:1}
+.touch:not(.facts) :is(#finder,#facts,#go,#play){display:none}.touch #name{font-size:17px}.touch #away{font-size:14px}.touch.foot:not(.facts) #away{display:none}
+.touch #more{display:block;position:absolute;inset:0;min-height:0;width:100%;height:100%;opacity:0}.touch #more:focus-visible{opacity:1;background:none;border-radius:20px}
+.touch.facts #world{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;width:min(400px,calc(var(--w) - 140px));max-width:none;max-height:calc(var(--h) - var(--t) - var(--b));overflow:auto;padding:10px;border-radius:8px;background:rgb(14 15 18/.94);white-space:normal;z-index:3}
+.touch.facts #more{display:grid;place-items:center;position:static;opacity:1;width:44px;height:44px;grid-row:1/3;grid-column:2}.touch #more svg{display:none}.touch.facts #more svg{display:block;width:20px;height:20px;stroke:currentColor;stroke-width:2}
+.touch.facts :is(#finder,#facts,#go,#play){grid-column:1/-1}.touch.facts #finder{order:1;margin:8px 0 0}.touch.facts #go{order:2;margin-top:8px;grid-template-columns:1fr 1fr}.touch.facts #play{order:3}.touch.facts #facts{order:4;margin:10px 0 4px}
+.touch:has(#contest:not([hidden])):not(.facts) #world{display:none}.touch #contest{top:var(--t);z-index:2;padding:5px 14px;min-width:0;font-size:14px}.touch #contest b{font-size:20px}.touch #contest ol{margin:4px 0}.touch #contest button{min-height:36px}
+.touch #labels .label:not(.chosen) span,.touch.foot #labels{display:none}
+.touch #pilot{left:50%;transform:translateX(-50%);bottom:var(--b);text-align:center;font-size:14px;width:max-content;max-width:calc(var(--w) - 440px)}.touch #pilot{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 12px}.touch #pilot>:is(#company,#status){order:-1;width:100%}.touch #pilot>:is(#company,#status,#altitude):empty{display:none}.touch #gauge{order:2}.touch #company{max-width:none;margin:0}.touch #speed{font-size:26px}.touch #unit{font-size:13px;margin-left:4px}.touch #gauge{width:120px;margin:4px auto}.touch #status{min-height:0}
+.touch.foot:not(.riding) #pilot>div:first-child{display:none}
+.touch #step{right:calc(var(--r) + 168px);bottom:calc(var(--b) + 64px);border-radius:22px}.touch:has(#site:not([hidden])) #pilot,.touch #camera{display:none}.touch #site{bottom:var(--b);max-width:calc(var(--w) - 40px);width:max-content;font-size:14px}
 </style>
 </head>
 <body>
@@ -102,7 +112,8 @@ body.bare :is(#guide-arrow,#nose,#contest,#mates,.panel,#step,#tools,#pilot,#lab
 <div id="labels"></div><div id="mates" aria-hidden="true"></div>
 <svg id="nose" viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="4"/><path d="M0 11h6M16 11h6M11 0v6"/></svg>
 <div id="guide-arrow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 22 21 12 16 2 21z"/></svg><b></b><span></span></div>
-<button type="button" id="menu" class="touchonly" aria-expanded="false" aria-controls="tools">Menu</button>
+<button type="button" id="menu" class="touchonly round" aria-label="Menu" aria-expanded="false" aria-controls="tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+<button type="button" id="look" class="touchonly round" aria-label="Change the view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
 <div id="tools">
   <div class="row"><span id="date"></span>
     <select id="rate" aria-label="Speed of time">
@@ -162,7 +173,7 @@ body.bare :is(#guide-arrow,#nose,#contest,#mates,.panel,#step,#tools,#pilot,#lab
     <span>On foot</span><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk, <kbd>Shift</kbd> run, <kbd>Space</kbd> jump, held: jetpack</span><span><kbd>C</kbd></span><span>View: behind, cockpit, free</span><span>Drag, scroll</span><span>Look around, move back</span>
     <span><kbd>H</kbd></span><span>Hide or show panels</span><span>Gamepad</span><span>Left stick steers, triggers throttle, Y steps out, B goes down</span></div>
     <div class="row" style="padding-top:0"><label class="check"><input type="checkbox" id="controller">Show the controller on screen</label></div>
-    <div id="touchkeys"><span>Stick: steer.</span><span>Faster and Slower: hold to change the throttle. Slower also reverses.</span><span>Drag the view: look around. Pinch: move closer or back.</span><span>Tap a world, then Fly there.</span><span>Near the ground, hold Down to land, then Step out. On foot the stick walks, pushed fully it runs.</span></div></details>
+    <div id="touchkeys"><span>Stick: steer, or walk. Push it fully to run.</span><span>Drag the view: look around. Pinch: closer or back.</span><span>Double arrows: faster and slower. Square: brake.</span><span>Arrows with a line: rise and land, near the ground.</span><span>Name at the top: search, facts, fly there.</span></div></details>
   <details><summary>Graphics</summary><div>
     <label>Quality<select id="quality"><option value="performance">Performance</option><option value="balanced">Balanced</option><option value="cinematic">Cinematic</option></select></label>
     <label class="check"><input type="checkbox" id="adaptive">Lower the resolution when slow</label>
@@ -171,16 +182,22 @@ body.bare :is(#guide-arrow,#nose,#contest,#mates,.panel,#step,#tools,#pilot,#lab
     <div id="fps" class="soft"></div></div></details>
 </div>
 <div class="panel" id="world"><div id="finder"><input type="search" id="search" role="combobox" aria-expanded="false" aria-controls="found" aria-autocomplete="list" aria-label="Search planets and universes" placeholder="Search planets, universes" autocomplete="off" maxlength="40"><div id="found" role="listbox" aria-label="Search results" hidden></div></div>
-  <h2 id="name"></h2><div id="away"></div><button type="button" id="more" class="touchonly" aria-expanded="false" aria-controls="facts">Facts</button><dl id="facts"></dl><div id="go"><button type="button" class="main" id="fly">Fly there</button><button type="button" id="land">Land for me</button></div><button type="button" id="play" style="width:100%;margin-top:8px;grid-column:1/-1"></button></div>
+  <h2 id="name"></h2><div id="away"></div><button type="button" id="more" class="touchonly" aria-label="Planet: search, facts and travel" aria-expanded="false" aria-controls="facts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg></button><dl id="facts"></dl><div id="go"><button type="button" class="main" id="fly">Fly there</button><button type="button" id="land">Land for me</button></div><button type="button" id="play" style="width:100%;margin-top:8px;grid-column:1/-1"></button></div>
 <div id="contest" hidden><b id="clock"></b><div id="task"></div><ol id="best"></ol><button type="button" id="giveup">Stop</button></div>
 <div id="pilot"><div><span id="speed">0</span><span id="unit">km/s</span></div>
   <div id="gauge" role="meter" aria-label="Throttle" aria-valuemin="-30" aria-valuemax="100" aria-valuenow="0"><div id="throttle"></div></div>
   <div id="company"></div><div id="altitude"></div><div id="status"></div></div>
-<div id="site" class="row" hidden><span id="sitenote"></span><button type="button" id="place" class="main">Build here (B)</button><button type="button" id="stopbuilding">Stop (X)</button></div>
+<div id="site" class="row" hidden><span id="sitenote"></span><button type="button" id="place" class="main">Build<span class="key"> here (B)</span></button><button type="button" id="stopbuilding">Stop<span class="key"> (X)</span></button></div>
 <button type="button" id="step" class="main" hidden>Step out (G)</button>
 <div id="pad" class="touchonly">
   <div id="stick" role="application" aria-label="Steering stick"><div id="knob"></div></div>
-  <div id="thrust"><button type="button" class="fly" data-key="KeyR">Up</button><button type="button" class="fly" data-key="KeyV">Down</button><button type="button" class="fly" data-key="KeyW">Faster</button><button type="button" class="fly" data-key="KeyS">Slower</button><button type="button" class="fly" data-key="Space">Brake</button><button type="button" class="walk" data-key="Space">Jump</button><button type="button" class="walk" data-key="KeyV">Dive</button></div>
+  <button type="button" class="round fly big" data-key="KeyW" aria-label="Faster" style="--x:8px;--y:8px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7M5 19l7-7 7 7"/></svg></button>
+    <button type="button" class="round fly" data-key="Space" aria-label="Brake" style="--x:102px;--y:8px"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>
+    <button type="button" class="round fly" data-key="KeyS" aria-label="Slower, then reverse" style="--x:80px;--y:76px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 7 7 7-7M5 12l7 7 7-7"/></svg></button>
+    <button type="button" class="round fly near" data-key="KeyR" aria-label="Rise" style="--x:18px;--y:102px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M5 20h14"/></svg></button>
+    <button type="button" class="round fly near" data-key="KeyV" aria-label="Go down and land" style="--x:18px;--y:166px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M5 20h14"/></svg></button>
+    <button type="button" class="round walk big" data-key="Space" aria-label="Jump, hold for the jetpack" style="--x:8px;--y:8px"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="15" cy="4" r="1.8" fill="currentColor"/><path d="m6 10 4-3 4 1.5L12 13l4 3-1 5M11.5 14 9 18H4M14 9l2 2.5h4"/></svg></button>
+    <button type="button" class="round walk sea" data-key="KeyV" aria-label="Dive" style="--x:102px;--y:8px"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10M7 9l5 5 5-5M3 19q2.25-2 4.5 0t4.5 0 4.5 0 4.5 0"/></svg></button>
 </div>
 <dialog id="builder" aria-labelledby="buildtitle"><div>
   <h2 id="buildtitle">Build a star system</h2>

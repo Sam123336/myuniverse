@@ -465,8 +465,8 @@ export class PlanetModel {
 
     for (const piece of this.pieces.values()) piece.mesh.visible = false;
     this.drawn = this.deepest = 0;
-    // Tiles are chosen as if the sea floor lay at the surface.
-    if (width > 1) this.selectTiles(eye, this.under ? scale(up, distance + (this.ground(up) - this.bed(up))) : eye, seconds, quality, budget);
+    // Tiles are chosen by the height above the ground below, or the sea floor: on a mountain, the ground underfoot is just as near.
+    if (width > 1) this.selectTiles(eye, scale(up, 1 + (distance - look.radius - (this.under ? this.bed(up) : this.ground(up))) / look.radius), seconds, quality, budget);
     for (const [key, piece] of this.pieces)
       if (seconds - piece.used > KEEP) {
         this.remove(piece);
@@ -474,24 +474,28 @@ export class PlanetModel {
       }
   }
 
-  private selectTiles(eye: Vec, from: Vec, seconds: number, quality: Quality, budget: number): void {
-    const near = scale(from, 1 / this.look.radius);
+  private selectTiles(eye: Vec, near: Vec, seconds: number, quality: Quality, budget: number): void {
+    const high = scale(eye, 1 / this.look.radius);
     const highest = (this.look.relief * 1.2) / this.look.radius;
-    const until = performance.now() + budget;
     const wanted: [number, Tile][] = [];
-    const get = (tile: Tile): Piece | undefined => {
+    /** The ground underfoot comes first, down to the finest; then whatever looks largest. */
+    const closeness = (tile: Tile): number => {
+      const c = tilePoint(tile, 0.5, 0.5);
+      const [size, away] = [tileSize(tile.level), Math.hypot(near[0] - c[0], near[1] - c[1], near[2] - c[2])];
+      return size / away + (away < size * 0.75 ? 1000 : 0);
+    };
+    const get = (tile: Tile, urgency = 0): Piece | undefined => {
       const piece = this.pieces.get(tileKey(tile));
       if (piece) piece.used = seconds;
-      else {
-        const c = tilePoint(tile, 0.5, 0.5);
-        wanted.push([tileSize(tile.level) / Math.hypot(near[0] - c[0], near[1] - c[1], near[2] - c[2]), tile]);
-      }
+      else wanted.push([urgency, tile]);
       return piece;
     };
     const draw = (tile: Tile, piece: Piece): void => {
-      if (beyondHorizon(tile, near, highest)) return;
+      if (beyondHorizon(tile, high, highest)) return;
       if (needsSplit(tile, near, quality.tileDetail)) {
-        const children = childrenOf(tile).map((t) => ({ t, piece: get(t) }));
+        // Four quarters replace a tile only together, so all are as urgent as the tile.
+        const urgency = closeness(tile);
+        const children = childrenOf(tile).map((t) => ({ t, piece: get(t, urgency) }));
         if (children.every((c) => c.piece)) {
           for (const c of children) draw(c.t, c.piece!);
           return;
@@ -516,6 +520,8 @@ export class PlanetModel {
       draw(tile, piece);
     }
     wanted.sort((a, b) => b[0] - a[0]);
+    // Counted from here: looking through a thousand tiles must not eat up the time to build one.
+    const until = performance.now() + budget;
     for (const [, tile] of wanted) {
       if (performance.now() > until) break;
       const piece = this.build(tile);

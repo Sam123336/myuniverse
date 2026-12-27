@@ -1,3 +1,4 @@
+import { turnBack } from "./screen.ts";
 import { random } from "../src/rng.ts";
 import { plan } from "./city.ts";
 import { clearOf, type Solid } from "./solid.ts";
@@ -541,4 +542,23 @@ test("what a god does reaches the page and is saved", () => {
   const p = view.planets[planet]!;
   assert.deepEqual([p.people, p.age, p.ground, p.buildings.length, p.species.find((s) => s.id === id)!.nature], [id, 1, "diamond", 1, "curious"]);
   assert.ok(p.look.glitter > 0.9 && p.milestones.some((m) => /founded/.test(m.message)));
+});
+
+test("on a phone held upright, touches count from the turned page", () => {
+  // The page's right is the glass's bottom, and its bottom the glass's left.
+  assert.deepEqual(turnBack(0, 5, true).map((x) => x + 0), [5, 0]);
+  assert.deepEqual(turnBack(-5, 0, true), [0, 5]);
+  assert.deepEqual(turnBack(3, 4, false), [3, 4]);
+});
+
+test("the ground underfoot is finished first, so that boots do not sink into a rough one", () => {
+  const planet = new PlanetModel(9, looks[0]!, QUALITY.cinematic);
+  // High up on land: near is what is near the ground there, not near the sea.
+  const up = Array.from({ length: 200 }, (_, i) => unit([1, Math.sin(i), Math.cos(i * 1.7)])).sort((a, b) => planet.ground(b) - planet.ground(a))[0]!;
+  const eye = scale(up, looks[0]!.radius + planet.ground(up) + 0.002);
+  const frames = (budget: number) => planet.update(eye, up, new Vector3(1, 1, 1), 1, 0.001, QUALITY.cinematic, budget);
+  for (let i = 0; i < 3000 && planet.deepest < 17; i++) frames(0.01);
+  assert.equal(planet.deepest, 17);
+  assert.ok(planet.scene.children.length < 350, `${planet.scene.children.length} tiles before the last one`);
+  planet.dispose();
 });
