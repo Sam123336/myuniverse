@@ -12,7 +12,7 @@ const block = (w: number, h: number, d: number, x: number, y: number, z: number,
 const bellows = (r: number, y: number, count: number, x = 0) => Array.from({ length: count }, (_, i) => part(new TorusGeometry(r, 0.011, 8, 24).rotateX(Math.PI / 2).translate(x, y - i * 0.019, 0), SHADE));
 const ring = (r: number, thick: number, x: number, y: number, z = 0) => part(new TorusGeometry(r, thick, 10, 32).rotateX(Math.PI / 2).translate(x, y, z), METAL);
 
-export type Motion = Pick<Walker, "speed" | "walked" | "grounded" | "swimming" | "flying">;
+export type Motion = Pick<Walker, "speed" | "walked" | "grounded" | "swimming" | "flying"> & Partial<Pick<Walker, "mount">>;
 
 export class Astronaut {
   readonly group = new Group();
@@ -123,7 +123,11 @@ export class Astronaut {
       const turn = stride + (side > 0 === arm ? 0 : Math.PI);
       const [s, lead] = [Math.sin(turn), Math.cos(turn)];
       end.rotation.set(0, 0, 0);
-      if (m.swimming) {
+      if (m.mount) {
+        // Astride, hands at the neck, giving with every stride.
+        hip.rotation.set(arm ? 0.75 + 0.08 * s * effort : 1.05, 0, arm ? side * 0.1 : side * 0.62);
+        knee.rotation.x = arm ? 0.5 : -1.15;
+      } else if (m.swimming) {
         const t = seconds * 3 + (side > 0 ? 0 : Math.PI);
         hip.rotation.set(arm ? 1.2 + 0.7 * Math.sin(t) : 0.35 * Math.sin(t * 1.6), 0, arm ? side * 0.5 : 0);
         knee.rotation.x = arm ? 0.4 : -0.3;
@@ -143,7 +147,7 @@ export class Astronaut {
         end.rotation.x = -(hip.rotation.x + knee.rotation.x) * 0.75 - effort * 0.35 * Math.max(0, -s) * Math.max(0, lead + 0.4);
       }
     }
-    const ground = m.grounded && !m.swimming;
+    const ground = m.grounded && !m.swimming && !m.mount;
     this.body.rotation.set(m.swimming ? -0.5 : -0.16 * run, 0, ground ? 0.025 * effort * Math.sin(stride) : 0);
     this.body.position.y = 0.012 + (ground ? effort * (0.015 + 0.03 * run) * Math.cos(stride * 2) : 0);
     // Shoulders turn against the hips; the head stays on course.

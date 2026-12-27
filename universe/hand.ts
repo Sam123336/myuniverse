@@ -23,6 +23,8 @@ export class Hand {
   private readonly order: (o: Order) => void;
   /** Nobody is a god in somebody else's universe. */
   mortal = false;
+  /** The region the player walks in on the chosen planet, if they do. */
+  standing: () => string | null = () => null;
 
   constructor(order: (o: Order) => void) {
     this.order = order;
@@ -34,6 +36,11 @@ export class Hand {
       b.onclick = () => this.god({ type: "power", planet: this.planet, species: this.species, power: b.dataset.power as "awaken" });
     for (const b of document.querySelectorAll<HTMLButtonElement>("[data-nature]"))
       b.onclick = () => this.god({ type: "temper", planet: this.planet, species: this.species, nature: b.dataset.nature as Nature });
+    $("stock").onclick = () => {
+      // Where you stand, or else where most is alive.
+      const best = this.view?.planets[this.planet]?.regions.slice(0, 3).reduce((a, b) => (b.alive > a.alive ? b : a));
+      if (best) this.god({ type: "stock", planet: this.planet, region: this.standing() ?? best.id });
+    };
     $("chosen").onchange = () => {
       this.species = $<HTMLSelectElement>("chosen").value;
       this.show(this.view!, this.planet);

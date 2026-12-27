@@ -24,7 +24,7 @@ export {
   emissivity, energyReport, matter, SECONDS_PER_CYCLE, settleClimate, type EnergyReport, type MatterReport, type StoredEnergy,
 } from "./physics.ts";
 export {
-  checkDesign, createDesignedSystem, guide, nameFor, organismFor, SHOWCASE, terraform, URGES,
+  checkDesign, createDesignedSystem, guide, nameFor, organismFor, SHOWCASE, stock, terraform, URGES,
   CHALLENGES, type Challenge, type LifeKind, type PlanetDesign, type SystemDesign, type Urge, type Work,
 } from "./design.ts";
 export { boilingPoint, LIQUID_KINDS, LIQUIDS, missingFor, react, stateOf } from "./liquids.ts";

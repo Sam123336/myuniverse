@@ -5,14 +5,14 @@
  */
 import {
   BoxGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, DynamicDrawUsage, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Matrix4,
-  MeshStandardMaterial, OctahedronGeometry, Quaternion, ShaderMaterial, SphereGeometry, TorusGeometry, Vector3, type BufferGeometry,
+  MeshStandardMaterial, OctahedronGeometry, Quaternion, ShaderMaterial, SphereGeometry, Sprite, SpriteMaterial, CanvasTexture, SRGBColorSpace, TorusGeometry, Vector3, type BufferGeometry,
 } from "three";
 import { random, type RandomState } from "../src/rng.ts";
 import type { Domain, Role } from "../src/index.ts";
 import { add, dot, length, scale, sub, unit, type Vec } from "./coordinates.ts";
 import type { PlanetModel } from "./planet.ts";
 import { both, join, part, relief, tube, type Paint, type Ring, type Swing, making } from "./shapes.ts";
-import { Minds, type Animal, type Mind } from "./minds.ts";
+import { LIES, Minds, youngOf, type Animal, type Mind } from "./minds.ts";
 import { NOISE } from "./shaders.ts";
 import type { PlanetView, SpeciesView } from "./simulation.ts";
 import type { GroundKind } from "../src/index.ts";
@@ -402,6 +402,46 @@ export function blobs(limit: number): InstancedMesh<BufferGeometry, ShaderMateri
   return mesh;
 }
 
+// ---------- What they feel, shown over their heads ----------
+
+/** Metres within which feelings can be read. */
+const READABLE = 60;
+/** The most pressing one, or none while all is well. */
+export function sign(m: Mind, meat: boolean): string {
+  if (m.doing === "dead") return "💀";
+  if (m.doing === "flee") return "😱";
+  if (m.doing === "hunt") return "🎯";
+  if (m.doing === "guard") return "🛡️";
+  if (m.doing === "sleep") return "💤";
+  if (m.doing === "court") return "❤️";
+  if (m.doing === "eat" || m.doing === "scavenge") return meat ? "🍖" : "🌿";
+  if (m.grown < 1 && m.age < 15) return "🐣";
+  if (m.hunger > 0.75) return "🤤";
+  if (m.doing === "rest" && m.breath < 0.6) return "😮‍💨";
+  return m.tired > 0.8 ? "🥱" : "";
+}
+const signs = new Map<string, SpriteMaterial>();
+function signMaterial(text: string): SpriteMaterial {
+  let material = signs.get(text);
+  if (!material) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 128;
+    const c = canvas.getContext("2d")!;
+    c.fillStyle = "rgba(250,248,242,.92)";
+    c.arc(64, 64, 62, 0, 7);
+    c.fill();
+    c.font = "76px sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillStyle = "#fff";
+    c.fillText(text, 64, 70);
+    const map = new CanvasTexture(canvas);
+    map.colorSpace = SRGBColorSpace;
+    signs.set(text, (material = new SpriteMaterial({ map, depthWrite: false })));
+  }
+  return material;
+}
+
 // ---------- Where they are ----------
 
 /** km across one cell of the grid on which living things are placed. */
@@ -456,10 +496,16 @@ export class Creatures {
   city: { covers: (at: Vec) => "city" | "plot" | undefined; people?: string | undefined; solids: Solid[]; walker?: Solid | undefined } = { covers: () => undefined, solids: [] };
   /** Those close enough to be watched think for themselves. */
   readonly minds = new Minds();
+  /** The nearest land animal one could climb on. */
+  rideable: { id: string; species: string; name: string; distance: number; tall: number; seat: number; pace: number } | null = null;
+  /** The animal last climbed on. It keeps its place near you, wherever it was at home before. */
+  private steed: { key: string; species: string; ridden: boolean } | null = null;
+  private readonly backs = new Map<string, number>();
   private before = 0;
   private readonly sky = new HemisphereLight(0xffffff, 0x8a7a6a, 0.5);
   private readonly meshes = new Map<string, InstancedMesh<BufferGeometry, MeshStandardMaterial>>();
   private readonly shade = blobs(LIMIT * 6);
+  private readonly sprites: Sprite[] = [];
   private readonly cells = new Map<string, Cell>();
   private planet: PlanetModel | null = null;
 
@@ -499,12 +545,17 @@ export class Creatures {
     }
     this.shown = 0;
     let shades = 0;
+    let signed = 0;
     this.solids.length = 0;
-    this.nearest = null;
+    this.nearest = this.rideable = null;
     this.group.visible = altitude < CEILING;
     if (!this.group.visible) return this.cells.clear();
 
     const up = unit(focus);
+    if (this.steed && !this.steed.ridden && length(sub(this.cells.get(this.steed.key)?.at ?? [0, 0, 0], focus)) > 0.1) {
+      this.cells.delete(this.steed.key);
+      this.steed = null;
+    }
     // Life is laid out over the surface; a diver looks at it from their own depth.
     const under = planet.under ? Math.max(0, (planet.look.radius + planet.ground(up) - length(focus)) * 1000) : 0;
     const above = under ? scale(up, planet.look.radius + planet.ground(up)) : focus;
@@ -526,12 +577,8 @@ export class Creatures {
     const [m, q, face, right, size] = [new Matrix4(), new Quaternion(), new Vector3(), new Vector3(), new Vector3()];
     const byRegion = new Map<string, [SpeciesView, number][]>();
     const colour = new Color();
-    for (let ring = 0; ring <= REACH; ring++)
-      for (let j = -ring; j <= ring; j++)
-        for (let i = -ring; i <= ring; i += Math.abs(j) === ring ? 1 : Math.max(1, 2 * ring)) {
-          const tile: Tile = { face: home.face, level, x: home.x + i, y: home.y + j };
-          if (tile.x < 0 || tile.y < 0 || tile.x >= 2 ** level || tile.y >= 2 ** level) continue;
-          const key = `${tile.x}/${tile.y}`;
+    for (const [key, tile] of this.around(home)) {
+          const own = key === this.steed?.key ? view.species.find((s) => s.id === this.steed!.species) : undefined;
           wanted.add(key);
           let cell = this.cells.get(key);
           if (!cell) {
@@ -540,16 +587,17 @@ export class Creatures {
           }
           const region = regionAt(unit(cell.at));
           let locals = byRegion.get(region);
-          if (!locals) byRegion.set(region, (locals = view.species.filter((s) => s.where[region]).map((s) => [s, Math.log10(1 + s.where[region]!)])));
+          // Plants outnumber animals by far, but animals are what there is to watch.
+          if (!locals) byRegion.set(region, (locals = view.species.filter((s) => s.where[region]).map((s) => [s, Math.log10(1 + s.where[region]!) * (s.role === "producer" ? 0.45 : 1)])));
           const total = locals.reduce((n, [, w]) => n + w, 0);
           const here = view.regions.find((r) => r.id === region);
           const built = this.city.covers(cell.at);
           const citizen = built === "city" && cell.phase > 0.3 ? view.species.find((s) => s.id === this.city.people) : undefined;
-          const lives = total > 0 && cell.chance <= crowding(here?.alive ?? 0);
+          const lives = !!own || total > 0 && cell.chance <= crowding(here?.alive ?? 0);
           const ore = !lives && !citizen && !built && !cell.wet && view.ground !== "rock" && cell.phase < 0.3;
           if (!lives && !ore && !(citizen && cell.chance < 0.6)) continue;
           let left = cell.pick * total;
-          const species = citizen ?? (locals.find(([, w]) => (left -= w) < 0) ?? locals[0])?.[0] ?? view.species[0] ?? NOBODY;
+          const species = own ?? citizen ?? (locals.find(([, w]) => (left -= w) < 0) ?? locals[0])?.[0] ?? view.species[0] ?? NOBODY;
           const role = species.role === "omnivore" ? "predator" : species.role;
           const [giant, flies] = [species.gifts.includes("giants"), species.gifts.includes("flight")];
           const liquid = (here?.temperature ?? 0) > freezing && (here?.temperature ?? 0) < boiling;
@@ -558,8 +606,7 @@ export class Creatures {
           const form: Form = ore ? `ore ${view.ground}` : builder ? "town" : swims ? `sea ${giant ? "giant" : role}` : flies ? "flyer" : giant ? (role === "predator" && species.domain === "organic" ? "hunter" : "giant") : role;
           const domain = ore ? (view.ground === "iron" ? "machine" : "silicon") : (builder ?? species).domain;
           const name = `${domain}/${form}${length(sub(this.minds.all.get(key)?.at ?? cell.at, focus)) > (giant || builder ? 0.06 : 0.03) ? "/far" : ""}`;
-          const n = counts.get(name) ?? 0;
-          if (n >= LIMIT) continue;
+          const body = `${domain}/${form}`;
           const roams = role !== "producer" && !builder && !ore;
           if (built && !roams) continue;
           if (cell.shore && roams && !flies && liquid && !this.minds.all.has(key)) {
@@ -568,95 +615,116 @@ export class Creatures {
           }
           const tall = ore ? 0.8 + 5 * cell.pick ** 3 : drawnSize(species.size, species.role) * (0.75 + 0.5 * cell.phase) * (builder ? 0 : giant ? 3.2 : role === "producer" && species.gifts.includes("forest") ? 2.2 : 1) + (builder ? 4.5 : 0);
 
-          // Roaming life walks in rounds, now slower, now faster.
-          let at = cell.at;
-          let [gait, swing] = [seconds * 1.1 + cell.phase * 6, 1];
-          const mind = this.minds.all.get(key);
-          let [sink, lean, roll] = [0, 0, 0];
-          let seen = 1;
-          let deep = 0;
-          if (swims && roams) {
-            // Swimmers fill the sea in layers, repeated all the way down; the one nearest to the diver is drawn.
-            const own = mind?.deep ?? depthOf(cell);
-            deep = own + LAYER * Math.max(0, Math.round((under - own) / LAYER));
-            const bottom = cell.water - 0.6 * tall;
-            if (deep > bottom) deep = Math.max(0, own < bottom ? own : bottom);
-            if (under) seen = Math.min(1, Math.max(0, (LAYER * 0.55 - Math.abs(deep - under)) / 3 + (deep < LAYER ? 1 : 0)));
-          } else if (swims) {
-            // Weed grows on the bottom wherever light still reaches it, and drifts at the top elsewhere.
-            if (cell.water < 45 && (cell.pick * 977) % 1 < 0.7) deep = cell.water;
-            else if (under > 60) continue;
-          }
-          if (roams) {
-            const reach = (flies ? 14 : 4) + 7 * cell.pick;
-            const pace = (flies ? 4 : 1) * (0.35 + 0.8 * Math.min(2.5, species.speed)) * (0.6 + 0.4 * tall);
-            const way = pace * (seconds + 3.2 * Math.sin(seconds * 0.27 + cell.phase * 6)) + cell.phase * 60;
-            const [c, s] = [Math.cos(way / reach), Math.sin(way / reach)];
-            at = add(cell.at, scale(add(scale(cell.ahead, c), scale(cell.aside, s)), reach / 1000));
-            face.fromArray(add(scale(cell.ahead, -s), scale(cell.aside, c)));
-            [gait, swing] = [(way / tall) * 3.4, Math.min(1, 0.25 + 0.86 * (1 + 0.864 * Math.cos(seconds * 0.27 + cell.phase * 6)))];
-            if (!flies && length(sub(cell.at, above)) < (mind ? 0.13 : 0.11))
-              thinkers.push({ id: key, species: species.id, home: cell.at, at: cell.shore ? cell.at : at, deep: swims ? depthOf(cell) : 0, hunts: role === "predator", swims, tall, pace: (0.35 + 0.8 * Math.min(2.5, species.speed)) * (0.6 + 0.4 * tall) * (swims ? 1.6 : 1), herd: species.gifts.includes("herds"), smart: species.gifts.includes("mind"), nature: species.nature });
-            if (mind) {
-              at = mind.at;
-              face.fromArray(mind.heading);
-              [gait, swing] = [(mind.walked / tall) * 3.4 + (swims ? seconds * 1.5 : 0), Math.min(1, 0.1 + mind.speed)];
-              if (mind.doing === "dead") roll = 1.45;
-              else if (mind.doing === "rest" && !swims) sink = 0.3 * tall * Math.min(1, 1 - mind.speed);
-              else if (mind.doing === "eat" && !swims) lean = -0.2;
+          // A grown one, and its young if it has any.
+          for (const id of roams && this.minds.all.has(youngOf(key)) ? [key, youngOf(key)] : [key]) {
+            const n = counts.get(name) ?? 0;
+            if (n >= LIMIT) break;
+            // Roaming life walks in rounds, now slower, now faster.
+            let at = cell.at;
+            let [gait, swing] = [seconds * 1.1 + cell.phase * 6, 1];
+            const mind = this.minds.all.get(id);
+            let [sink, lean, roll] = [0, 0, 0];
+            let seen = 1;
+            let deep = 0;
+            if (swims && roams) {
+              // Swimmers fill the sea in layers, repeated all the way down; the one nearest to the diver is drawn.
+              const own = mind?.deep ?? depthOf(cell);
+              deep = own + LAYER * Math.max(0, Math.round((under - own) / LAYER));
+              const bottom = cell.water - 0.6 * tall;
+              if (deep > bottom) deep = Math.max(0, own < bottom ? own : bottom);
+              if (under) seen = Math.min(1, Math.max(0, (LAYER * 0.55 - Math.abs(deep - under)) / 3 + (deep < LAYER ? 1 : 0)));
+            } else if (swims) {
+              // Weed grows on the bottom wherever light still reaches it, and drifts at the top elsewhere.
+              if (cell.water < 45 && (cell.pick * 977) % 1 < 0.7) deep = cell.water;
+              else if (under > 60) continue;
             }
-            const d = unit(at);
-            // Nearby, feet follow the ground; far away nobody can tell.
-            at = scale(d, planet.look.radius + (length(sub(at, eye)) < 0.07 ? planet.ground(d) : length(cell.at) - planet.look.radius) + (flies ? (7 + 9 * cell.phase + 1.5 * Math.sin(seconds * 0.6 + cell.pick * 9)) / 1000 : 0));
-            if (flies) gait = seconds * (5 + 3 * cell.pick);
-            if (swims) {
-              // Fish leap now and then, the others rise and sink with the waves.
-              const beat = seconds * 0.9 + cell.phase * 40;
-              const leap = role === "grazer" && !giant && Math.floor(beat / Math.PI) % 3 === 0 ? Math.sin(beat % Math.PI) : -0.04;
-              if (roll) sink = 0.05 * tall;
-              else {
-                sink = -(0.42 * (deep < 1 ? Math.max(0, leap) : 0) + 0.03 * Math.sin(beat * 0.8)) * tall;
-                if (leap > 0 && deep < 1) lean = 0.7 * Math.cos(beat % Math.PI);
+            if (roams) {
+              const reach = (flies ? 14 : 4) + 7 * cell.pick;
+              const pace = (flies ? 4 : 1) * (0.35 + 0.8 * Math.min(2.5, species.speed)) * (0.6 + 0.4 * tall);
+              const way = pace * (seconds + 3.2 * Math.sin(seconds * 0.27 + cell.phase * 6)) + cell.phase * 60;
+              const [c, s] = [Math.cos(way / reach), Math.sin(way / reach)];
+              at = add(cell.at, scale(add(scale(cell.ahead, c), scale(cell.aside, s)), reach / 1000));
+              face.fromArray(add(scale(cell.ahead, -s), scale(cell.aside, c)));
+              [gait, swing] = [(way / tall) * 3.4, Math.min(1, 0.25 + 0.86 * (1 + 0.864 * Math.cos(seconds * 0.27 + cell.phase * 6)))];
+              if (!flies && length(sub(cell.at, above)) < (mind ? 0.13 : 0.11))
+                thinkers.push({ id, species: species.id, home: cell.at, at: cell.shore ? cell.at : at, deep: swims ? depthOf(cell) : 0, hunts: role === "predator", grazes: species.role === "omnivore", scavenges: role === "decomposer", swims, tall, pace: (0.35 + 0.8 * Math.min(2.5, species.speed)) * (0.6 + 0.4 * tall) * (swims ? 1.6 : 1), herd: species.gifts.includes("herds"), smart: species.gifts.includes("mind"), nature: species.nature });
+              if (mind) {
+                at = mind.at;
+                face.fromArray(mind.heading);
+                [gait, swing] = [(mind.walked / tall) * 3.4 + (swims ? seconds * 1.5 : 0), Math.min(1, 0.1 + mind.speed)];
+                if (mind.doing === "dead") roll = 1.45 * Math.min(1, (LIES - mind.left) / 0.7);
+                else if (mind.doing === "sleep" && !swims) [sink, lean, gait] = [0.36 * tall * mind.grown * Math.min(1, 1 - mind.speed), 0.06, seconds * 1.2];
+                else if (mind.doing === "rest" && !swims) sink = 0.18 * tall * mind.grown * Math.min(1, 1 - mind.speed);
+                else if (mind.doing === "eat" && !swims) lean = -0.2;
               }
+              const d = unit(at);
+              // Nearby, feet follow the ground; far away nobody can tell.
+              if (mind?.doing !== "carry") at = scale(d, planet.look.radius + (length(sub(at, eye)) < 0.07 ? planet.ground(d) : length(cell.at) - planet.look.radius) + (flies ? (7 + 9 * cell.phase + 1.5 * Math.sin(seconds * 0.6 + cell.pick * 9)) / 1000 : 0));
+              if (flies) gait = seconds * (5 + 3 * cell.pick);
+              if (swims) {
+                // Fish leap now and then, the others rise and sink with the waves.
+                const beat = seconds * 0.9 + cell.phase * 40;
+                const leap = role === "grazer" && !giant && Math.floor(beat / Math.PI) % 3 === 0 ? Math.sin(beat % Math.PI) : -0.04;
+                if (roll) sink = 0.05 * tall;
+                else {
+                  sink = -(0.42 * (deep < 1 ? Math.max(0, leap) : 0) + 0.03 * Math.sin(beat * 0.8)) * tall;
+                  if (leap > 0 && deep < 1) lean = 0.7 * Math.cos(beat % Math.PI);
+                }
+              }
+              at = scale(d, length(at) - (sink + deep) / 1000);
+            } else {
+              if (deep) at = scale(at, 1 - deep / 1000 / length(at));
+              face.fromArray(cell.ahead).applyAxisAngle(right.fromArray(unit(at)), cell.phase * 6.28);
             }
-            at = scale(d, length(at) - (sink + deep) / 1000);
-          } else {
-            if (deep) at = scale(at, 1 - deep / 1000 / length(at));
-            face.fromArray(cell.ahead).applyAxisAngle(right.fromArray(unit(at)), cell.phase * 6.28);
+            if (ship && !mind && !builder && length(sub(at, ship)) < 0.013) continue;
+            const place = scale(sub(at, eye), 1000) as Vec;
+            const stand = new Vector3(...unit(at));
+            face.addScaledVector(stand, -face.dot(stand)).normalize().negate(); // Bodies look along -z.
+            right.crossVectors(stand, face).normalize();
+            q.setFromRotationMatrix(m.makeBasis(right, stand, face));
+            if (lean) q.multiply(tilt.setFromAxisAngle(X, lean));
+            if (roll) q.multiply(tilt.setFromAxisAngle(Z, roll));
+            // Grow into view at the edge instead of popping up.
+            const away = length(sub(at, focus)) * 1000;
+            if (seen <= 0) continue;
+            const grown = tall * seen * (mind?.grown ?? 1) * Math.min(1, Math.max(0.001, (REACH * CELL * 1000 - away) / 25));
+            size.setScalar(grown);
+            if (away < TOUCHABLE && !flies && mind?.doing !== "dead")
+              (OUTLINES[`${domain} ${form}`] ?? OUTLINES[form] ?? []).forEach(([x, z, x2, z2, r]) => {
+                const spot = (u: number, v: number) => add(at, scale(add(scale(right.toArray(), u), scale(face.toArray(), v)), grown / 1000));
+                this.solids.push({ id, a: spot(x, z), b: spot(x2, z2), r: r * grown, low: swims ? -0.2 * grown : -1, high: (form === "producer" ? 0.7 : swims ? 0.2 : 0.95) * grown, massive: tall > 5 && role !== "producer" });
+              });
+            counts.set(name, n + 1);
+            const mesh = this.meshes.get(name)!;
+            mesh.setMatrixAt(n, m.compose(new Vector3(...place), q, size));
+            (mesh.geometry.getAttribute("gait") as InstancedBufferAttribute).setXY(n, gait, swing);
+            const [hue, spread, saturation, lightness] = ore ? [ORE_HUE[view.ground][0], 0.04, ORE_HUE[view.ground][1], ORE_HUE[view.ground][2]] : builder ? [0.1, 0, 0.12, 0.8] : role === "producer" && PLANTS[view.ground] ? [PLANTS[view.ground]![0], 0.1, PLANTS[view.ground]![1], PLANTS[view.ground]![2]] : role === "producer" && species.domain === "organic" ? [0.27, 0.22, 0.55, 0.36] : HUES[domain];
+            const own = ((terrainSeed(species.id + view.name) >>> 0) % 997) / 997 - 0.5;
+            mesh.setColorAt(n, colour.setHSL((hue! + spread! * own + 1) % 1, saturation!, lightness! * (0.88 + 0.24 * cell.phase)));
+            this.shown++;
+            if (!swims && shades < LIMIT * 6) this.shade.setMatrixAt(shades++, m.compose(new Vector3(...place), q, size.set(grown * 0.5, grown * 0.5, grown * (roams ? 0.75 : 0.5))));
+            if (!ore && away < (this.nearest?.distance ?? Infinity)) this.nearest = { species: builder ?? species, distance: away, swims, mind };
+            if (mind && !swims && !flies && mind.grown === 1 && mind.doing !== "dead" && away < (this.rideable?.distance ?? Infinity))
+              this.rideable = { id, species: species.id, name: species.name, distance: away, tall, seat: this.backOf(body) * tall, pace: (0.35 + 0.8 * Math.min(2.5, species.speed)) * (0.6 + 0.4 * tall) };
+            const shows = mind && away < READABLE && onFoot ? sign(mind, role === "predator" || role === "decomposer") : "";
+            if (shows && typeof document !== "undefined") {
+              const sprite = (this.sprites[signed] ??= new Sprite());
+              if (!sprite.parent) this.group.add(sprite);
+              sprite.material = signMaterial(shows);
+              // Smaller with distance, but never too small to read.
+              const wide = 0.32 + 0.022 * length(place);
+              sprite.position.set(...place).addScaledVector(stand, (mind!.doing === "dead" ? 0.5 : 1.05) * grown + 0.7 * wide);
+              sprite.scale.setScalar(wide);
+              sprite.visible = true;
+              signed++;
+            }
           }
-          if (ship && !mind && !builder && length(sub(at, ship)) < 0.013) continue;
-          const place = scale(sub(at, eye), 1000) as Vec;
-          const stand = new Vector3(...unit(at));
-          face.addScaledVector(stand, -face.dot(stand)).normalize().negate(); // Bodies look along -z.
-          right.crossVectors(stand, face).normalize();
-          q.setFromRotationMatrix(m.makeBasis(right, stand, face));
-          if (lean) q.multiply(tilt.setFromAxisAngle(X, lean));
-          if (roll) q.multiply(tilt.setFromAxisAngle(Z, roll));
-          // Grow into view at the edge instead of popping up.
-          const away = length(sub(at, focus)) * 1000;
-          if (seen <= 0) continue;
-          const grown = tall * seen * (mind?.grown ?? 1) * Math.min(1, Math.max(0.001, (REACH * CELL * 1000 - away) / 25));
-          size.setScalar(grown);
-          if (away < TOUCHABLE && !flies && mind?.doing !== "dead")
-            (OUTLINES[`${domain} ${form}`] ?? OUTLINES[form] ?? []).forEach(([x, z, x2, z2, r]) => {
-              const spot = (u: number, v: number) => add(at, scale(add(scale(right.toArray(), u), scale(face.toArray(), v)), grown / 1000));
-              this.solids.push({ id: key, a: spot(x, z), b: spot(x2, z2), r: r * grown, low: swims ? -0.2 * grown : -1, high: (form === "producer" ? 0.7 : swims ? 0.2 : 0.95) * grown, massive: tall > 5 && role !== "producer" });
-            });
-          counts.set(name, n + 1);
-          const mesh = this.meshes.get(name)!;
-          mesh.setMatrixAt(n, m.compose(new Vector3(...place), q, size));
-          (mesh.geometry.getAttribute("gait") as InstancedBufferAttribute).setXY(n, gait, swing);
-          const [hue, spread, saturation, lightness] = ore ? [ORE_HUE[view.ground][0], 0.04, ORE_HUE[view.ground][1], ORE_HUE[view.ground][2]] : builder ? [0.1, 0, 0.12, 0.8] : role === "producer" && PLANTS[view.ground] ? [PLANTS[view.ground]![0], 0.1, PLANTS[view.ground]![1], PLANTS[view.ground]![2]] : role === "producer" && species.domain === "organic" ? [0.27, 0.22, 0.55, 0.36] : HUES[domain];
-          const own = ((terrainSeed(species.id + view.name) >>> 0) % 997) / 997 - 0.5;
-          mesh.setColorAt(n, colour.setHSL((hue! + spread! * own + 1) % 1, saturation!, lightness! * (0.88 + 0.24 * cell.phase)));
-          this.shown++;
-          if (!swims && shades < LIMIT * 6) this.shade.setMatrixAt(shades++, m.compose(new Vector3(...place), q, size.set(grown * 0.5, grown * 0.5, grown * (roams ? 0.75 : 0.5))));
-          if (!ore && away < (this.nearest?.distance ?? Infinity)) this.nearest = { species: builder ?? species, distance: away, swims, mind };
         }
+    for (let i = signed; i < this.sprites.length; i++) this.sprites[i]!.visible = false;
     const dt = seconds - this.before;
     this.before = seconds;
     const cold = new Map(view.regions.map((r) => [r.id, r.temperature <= freezing || r.temperature >= boiling]));
-    this.minds.step(Math.min(0.1, Math.max(0, dt)), thinkers, onFoot && under < 30 ? above : null, (p, swims) => (planet.isSea(unit(p)) && !cold.get(regionAt(unit(p)))) === swims, (a, m) => this.makeRoom(a, m));
+    this.minds.step(Math.min(0.1, Math.max(0, dt)), thinkers, onFoot && under < 30 ? above : null, (p, swims) => (planet.isSea(unit(p)) && !cold.get(regionAt(unit(p)))) === swims, (a, m) => this.makeRoom(a, m), dot(up, sunward) < 0);
     for (const key of this.cells.keys()) if (!wanted.has(key)) this.cells.delete(key);
     this.shade.count = shades;
     this.shade.instanceMatrix.needsUpdate = true;
@@ -667,11 +735,67 @@ export class Creatures {
     }
   }
 
+  /** The animal being ridden first, wherever it came from, then every cell from here outwards. */
+  private *around(home: Tile): Generator<[string, Tile]> {
+    const steed = this.steed && this.cells.has(this.steed.key) ? this.steed.key : null;
+    if (steed) yield [steed, home];
+    for (let ring = 0; ring <= REACH; ring++)
+      for (let j = -ring; j <= ring; j++)
+        for (let i = -ring; i <= ring; i += Math.abs(j) === ring ? 1 : Math.max(1, 2 * ring)) {
+          const tile: Tile = { ...home, x: home.x + i, y: home.y + j };
+          const key = `${tile.x}/${tile.y}`;
+          if (tile.x >= 0 && tile.y >= 0 && tile.x < 2 ** home.level && tile.y < 2 ** home.level && key !== steed) yield [key, tile];
+        }
+  }
+
+  /** How high the middle of the back is, for a body 1 high. */
+  private backOf(body: string): number {
+    let back = this.backs.get(body);
+    if (back === undefined) {
+      const p = this.meshes.get(body)!.geometry.getAttribute("position");
+      back = 0.3;
+      for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 0.06 && Math.abs(p.getZ(i)) < 0.12) back = Math.max(back, p.getY(i));
+      this.backs.set(body, back);
+    }
+    return back;
+  }
+
+  /** Climb on the nearest animal. */
+  mount(): void {
+    const { id, species } = this.rideable!;
+    const key = id.replace("+", "");
+    // Places belong to the older one: a grown young animal changes with it.
+    const [older, younger] = [this.minds.all.get(key), this.minds.all.get(youngOf(key))];
+    if (id !== key && older && younger) {
+      this.minds.all.set(key, younger);
+      this.minds.all.set(id, older);
+    }
+    this.steed = { key, species, ridden: true };
+    Object.assign(this.cells.get(key)!, { shore: false, wet: false });
+  }
+  /** It goes where its rider goes. False if it is no longer there to do so. */
+  carry(at: Vec, heading: Vec, speed: number, walked: number): boolean {
+    const [mind, cell] = [this.minds.all.get(this.steed?.key ?? ""), this.cells.get(this.steed?.key ?? "")];
+    if (!mind || !cell || mind.doing === "dead") return false;
+    Object.assign(mind, { doing: "carry", at, heading, speed, walked, prey: null });
+    cell.at = at;
+    return true;
+  }
+  dismount(): void {
+    const mind = this.minds.all.get(this.steed?.key ?? "");
+    if (this.steed) this.steed.ridden = false;
+    if (mind && mind.doing !== "dead") Object.assign(mind, { doing: "watch", left: 6 });
+  }
+  /** Not in the way of its own rider. */
+  get steedId(): string | null {
+    return this.steed?.ridden ? this.steed.key : null;
+  }
+
   /** Animals walk around each other, around plants, buildings and you; only a hunter may touch its prey. */
   private makeRoom(a: Animal, m: Mind): Vec {
     let at = m.at;
     const lift = scale(unit(at), -m.deep / 1000);
-    const mine = (s: Solid) => s.id === a.id || s.id === m.prey || this.minds.all.get(s.id)?.prey === a.id;
+    const mine = (s: Solid) => s.id === a.id || s.id === m.prey || youngOf(s.id) === youngOf(a.id) || this.minds.all.get(s.id)?.prey === a.id;
     const { walker, solids } = this.city;
     for (const all of [this.solids, solids, walker && a.tall < 3 ? [walker] : []])
       for (const ahead of [0.5, -0.2]) {

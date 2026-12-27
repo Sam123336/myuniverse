@@ -7,7 +7,7 @@ import { blackbody, blend, type Appearance } from "./appearance.ts";
 import { add, AU, length, LIGHT_YEAR, offset, rebase, scale, STAR, sub, systemPositions, unit, type Place, type Vec } from "./coordinates.ts";
 import { Astronaut } from "./astronaut.ts";
 import { AHEAD, Cities, siteFor, styleOf } from "./city.ts";
-import { clearOf, type Solid } from "./solid.ts";
+import { clearOf, topUnder, type Solid } from "./solid.ts";
 import { blobs, Creatures, regionAt } from "./creatures.ts";
 import type { Mind } from "./minds.ts";
 import { Flight, GEAR, IDLE, slopeAt, type Controls, type Surroundings } from "./flight.ts";
@@ -21,7 +21,7 @@ import { BUILDS, Hand, number, setupBuilder } from "./hand.ts";
 import { PlanetModel } from "./planet.ts";
 import { QUALITY, type QualityName } from "./quality.ts";
 import { ShipModel } from "./ship.ts";
-import { YEARS_PER_DAY, type Order, type PlanetView, type SystemView } from "./simulation.ts";
+import { YEARS_PER_DAY, type Order, type PlanetView, type SpeciesView, type SystemView } from "./simulation.ts";
 import { Sky } from "./sky.ts";
 import { StarModel } from "./star.ts";
 import { Walker, type Ground } from "./walker.ts";
@@ -164,6 +164,7 @@ function tellAway(next: SystemView): void {
 $("closeaway").onclick = () => $<HTMLDialogElement>("away-box").close();
 
 const hand = new Hand(order);
+hand.standing = () => (walker && walker.place.body === selected ? regionAt(unit(walker.place.at)) : null);
 const creatures = new Creatures();
 const cities = new Cities();
 const mist = new FogExp2(0x000000, 0.03);
@@ -289,7 +290,7 @@ function groundOf(body: number): Ground {
   const p = view!.planets[body]!;
   return {
     radius: model.look.radius, gravity: p.gravity, height: (d) => model.ground(d),
-    water: (d) => isLiquid(body, d), clear: (at) => clearOf(at, walker?.riding ? 1.3 : 0.35, 1.8, solidsOn(body)), bed: (d) => Math.min(model.bed(d), model.ground(d)),
+    water: (d) => isLiquid(body, d), clear: (at) => clearOf(at, walker?.riding ? 1.3 : 0.35, 1.8, solidsOn(body)), stand: (at) => topUnder(at, [...cities.solids, ...shipSolids(body)]), bed: (d) => Math.min(model.bed(d), model.ground(d)),
   };
 }
 /** Metres from the traveller to the ship. */
@@ -301,7 +302,7 @@ function shipSolids(body: number): Solid[] {
   return ([[0, -12, 0, 8, 1.8, 1.3, 4.4], ...[-4.6, 4.6].map((x) => [x, -3, x, 7.6, 1, 1.4, 3.5]), ...[[0, -7.6], [-4.6, 3], [4.6, 3]].map(([x, z]) => [x, z, x, z, 0.35, -1, 2])] as [number, number, number, number, number, number, number][])
     .map(([x, z, u, v, r, low, high]) => ({ id: "ship", a: spot(x, z), b: spot(u, v), r, low, high }));
 }
-const solidsOn = (body: number): Solid[] => [...creatures.solids, ...cities.solids, ...shipSolids(body)];
+const solidsOn = (body: number): Solid[] => [...creatures.solids.filter((s) => s.id !== creatures.steedId), ...cities.solids, ...shipSolids(body)];
 
 // ---------- Building and driving ----------
 
@@ -357,10 +358,26 @@ const parked = (): Building | undefined => {
   const { body, at } = walker.place;
   return view!.planets[body]!.buildings.find((b) => b.kind === "vehicle" && length(sub(scale(b.at, length(at)), at)) < 0.0045);
 };
-/** Get into a vehicle, or out of it. True if that is what happened. */
+/** An animal close enough to climb on. */
+const mountable = () => {
+  const a = creatures.rideable;
+  return walker && !walker.riding && !walker.swimming && a && a.distance < 2.2 + 0.6 * a.tall ? a : null;
+};
+function getOff(): void {
+  if (!walker) return;
+  creatures.dismount();
+  const wide = 0.9 + 0.2 * (walker.mount?.seat ?? 0);
+  Object.assign(walker, { riding: false, mount: null, speed: 0 });
+  walker.place = { body: walker.place.body, at: add(walker.place.at, scale(new Vector3(...walker.facing).cross(new Vector3(...walker.up)).toArray(), -wide / 1000)) };
+}
+/** Get into a vehicle or onto an animal, or off again. True if that is what happened. */
 function drive(): boolean {
   if (!walker || walker.swimming) return false;
   const { body, at } = walker.place;
+  if (walker.mount) {
+    getOff();
+    return true;
+  }
   if (walker.riding) {
     walker.riding = false;
     walker.speed = 0;
@@ -370,6 +387,17 @@ function drive(): boolean {
     return true;
   }
   const own = parked();
+  const animal = own ? null : mountable();
+  if (animal) {
+    const m = creatures.minds.all.get(animal.id)!;
+    creatures.mount();
+    walker.place = { body, at: scale(unit(m.at), length(at)) };
+    walker.facing = m.heading;
+    walker.mount = { walk: Math.max(4, animal.pace * 1.6), run: Math.max(13, animal.pace * 3.7), seat: animal.seat };
+    planBuilding(null);
+    walker.riding = true;
+    return true;
+  }
   if (own) {
     const p = view!.planets[body]!;
     p.buildings = p.buildings.filter((b) => b !== own);
@@ -907,6 +935,9 @@ function frame(dt: number): void {
       ahead: Number(keys.has("KeyW") || keys.has("ArrowUp")) - Number(keys.has("KeyS") || keys.has("ArrowDown")) - stick.y, right: walker.riding ? 0 : across,
       run: keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.x, stick.y) > 0.85, jump: keys.has("Space"), dive: Number(keys.has("KeyV")), tilt: Math.sin(look.pitch),
     }, groundOf(walker.place.body));
+    // Killed under its rider, it carries nobody.
+    if (walker.mount && !creatures.carry(walker.place.at, walker.facing, walker.speed, walker.walked)) getOff();
+    creatures.minds.calm = walker.speed < 4;
     astronaut.pose(walker, seconds);
   }
   contend(dt);
@@ -932,8 +963,9 @@ function frame(dt: number): void {
     const { up, gaze } = walker;
     const sight = add(scale(gaze, Math.cos(look.pitch)), scale(up, Math.sin(look.pitch)));
     camera.quaternion.setFromRotationMatrix(new Matrix4().lookAt(new Vector3(), new Vector3(...sight), new Vector3(...up)));
-    const back = (walker.riding ? 9 : 4.6) * zoom;
-    const at = keepClear(walker.place.body, add(walker.place.at, scale(add(scale(up, 1.75 + 0.25 * zoom), scale(sight, -back)), 1e-3)), 0.0004);
+    const seat = walker.mount?.seat ?? 0;
+    const back = (walker.mount ? 5 + 2 * seat : walker.riding ? 9 : 4.6) * zoom;
+    const at = keepClear(walker.place.body, add(walker.place.at, scale(add(scale(up, 1.75 + 0.25 * zoom + 0.8 * seat), scale(sight, -back)), 1e-3)), 0.0004);
     eye = { body: walker.place.body, at };
     shipAway.fromArray(scale(offset(eye, ship.place, positions), 1000));
   } else if (flying()) {
@@ -1082,13 +1114,15 @@ function frame(dt: number): void {
     shipModel.gear.scale.y = Math.min(1, Math.max(0.05, (0.4 - ship.altitude) / 0.25));
     if (ship.altitude < 0.06 && !ship.diving && ship.nearest !== STAR) castShade(ship.place, 9, 13, ship.altitude * 1000 - GEAR * 1000, ship.heading);
   }
-  astronaut.group.visible = walker !== null && !walker.riding;
+  astronaut.group.visible = walker !== null && (!walker.riding || !!walker.mount);
   if (walker) {
     const stand = new Vector3(...walker.up);
     const face = new Vector3(...walker.facing).negate();
     astronaut.group.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(new Vector3().crossVectors(stand, face), stand, face));
     astronaut.group.position.set(...(scale(sub(walker.place.at, eye.at), 1000)));
-    if (!walker.swimming) castShade(walker.place, 0.5, 0.5, walker.height(groundOf(walker.place.body)), astronaut.group.quaternion);
+    // Hips on its back.
+    if (walker.mount) astronaut.group.position.addScaledVector(stand, walker.mount.seat - 0.84);
+    else if (!walker.swimming) castShade(walker.place, 0.5, 0.5, walker.height(groundOf(walker.place.body)), astronaut.group.quaternion);
   }
 
   layers.sort((a, b) => b.distance - a.distance);
@@ -1123,7 +1157,7 @@ function drawPlans(at: Vec, body: number): void {
   const p = view!.planets[body]!;
   const { model } = planets[body]!;
   const [style, here] = [styleOf(p), walker?.place.body === body ? walker : null];
-  if (here?.riding) cities.show("mine", "vehicle", style, scale(sub(here.place.at, at), 1000), here.facing, slopeAt({ radii: planets.map((x) => x.model.look.radius), ground: (_, d) => model.ground(d) }, body, here.up, 0.002));
+  if (here?.riding && !here.mount) cities.show("mine", "vehicle", style, scale(sub(here.place.at, at), 1000), here.facing, slopeAt({ radii: planets.map((x) => x.model.look.radius), ground: (_, d) => model.ground(d) }, body, here.up, 0.002));
   else cities.show("mine", null, style);
   if (!plannedKind || !here) return cities.show("ghost", null, style);
   const d = spotAhead(plannedKind);
@@ -1220,24 +1254,28 @@ function readings(positions: Vec[]): Parameters<Cockpit["update"]>[5] {
 }
 
 /** What an animal does and what else it considered, with the odds. */
-function thought(mind: Mind, swims: boolean): string {
-  const doing = { wander: swims ? "Swimming about" : "Wandering", rest: "Resting", eat: "Eating", hunt: `Hunting, ${Math.round(mind.chance * 100)}% likely to succeed`, flee: "Fleeing", watch: "Watching you", guard: "Defending its own", follow: "Following you", dead: "Killed" }[mind.doing];
-  const verbs = { wander: "wander", rest: "rest", eat: "eat", hunt: "hunt", flee: "flee", watch: "watch", guard: "defend", follow: "follow you", dead: "die" };
-  const odds = ["flee", "guard", "dead"].includes(mind.doing) ? "" : mind.odds.slice(0, 3).map(([d, p]) => `${verbs[d]} ${Math.round(p * 100)}%`).join(", ");
-  return `${doing}. Hunger ${Math.round(mind.hunger * 100)}%${odds ? `. Its choice was: ${odds}` : ""}`;
+function thought(mind: Mind, swims: boolean, domain: SpeciesView["domain"]): string {
+  const doing = { carry: "Carrying you", wander: swims ? "Swimming about" : "Wandering", rest: "Resting", sleep: domain === "machine" ? "Charging" : "Sleeping", court: domain === "machine" ? "Building a small one together" : "Pairing up", scavenge: "Going to eat the dead", eat: "Eating", hunt: `Hunting, ${Math.round(mind.chance * 100)}% likely to succeed`, flee: "Fleeing", watch: "Watching you", guard: "Defending its own", follow: "Following you", dead: { killed: "Killed by a hunter", starved: "Died of hunger", old: "Died of old age" }[mind.cause ?? "killed"] }[mind.doing];
+  const verbs = { carry: "carry you", wander: "wander", rest: "rest", sleep: "sleep", court: "pair up", scavenge: "eat the dead", eat: "eat", hunt: "hunt", flee: "flee", watch: "watch", guard: "defend", follow: "follow you", dead: "die" };
+  const odds = ["carry", "flee", "guard", "dead", "sleep", "court"].includes(mind.doing) ? "" : mind.odds.slice(0, 3).map(([d, p]) => `${verbs[d]} ${Math.round(p * 100)}%`).join(", ");
+  if (mind.doing === "dead") return doing;
+  const life = mind.grown < 1 ? "young" : mind.age > 0.88 * mind.span ? "old" : "grown up";
+  const percent = (x: number) => `${Math.round(x * 100)}%`;
+  return `${doing}, ${life}. Hunger ${percent(mind.hunger)}, fear ${percent(mind.fear)}, tiredness ${percent(Math.max(mind.tired, 1 - mind.breath))}${mind.health < 1 && mind.hunger >= 1 ? `, starving, strength ${percent(mind.health)}` : ""}${odds ? `. Its choice was: ${odds}` : ""}`;
 }
 
 function drawInstruments(flight: Flight, positions: Vec[]): void {
   const near = creatures.nearest;
   const [speed, unitName] = speedText(walker ? walker.speed / 1000 : flight.speed);
-  $("company").textContent = near && near.distance < (walker ? 14 : 0) ? `${near.species.name}: ${{ organic: "carbon", silicon: "silicon", machine: "machine" }[near.species.domain]} life, ${number(near.species.count)} alive, ${number(near.species.size, 1)} mm long in truth${near.species.age ? `. ${AGE_NAMES[near.species.domain][near.species.age]}` : ""}${near.species.nature ? `. Made ${near.species.nature}` : ""}${near.mind ? `. ${thought(near.mind, near.swims)}` : ""}` : "";
+  $("company").textContent = near && near.distance < (walker ? 14 : 0) ? `${near.species.name}: ${{ organic: "carbon", silicon: "silicon", machine: "machine" }[near.species.domain]} life${{ producer: "", grazer: ", eats plants", predator: ", hunts other animals", omnivore: ", hunts and eats plants", decomposer: ", eats the dead" }[near.species.role]}, ${number(near.species.count)} alive, ${number(near.species.size, 1)} mm long in truth${near.species.age ? `. ${AGE_NAMES[near.species.domain][near.species.age]}` : ""}${near.species.nature ? `. Made ${near.species.nature}` : ""}${near.mind ? `. ${thought(near.mind, near.swims, near.species.domain)}` : ""}` : "";
   if (plannedKind) $("sitenote").textContent = plannedKind === "road" ? (roadFrom ? "Walk to where the road goes next" : "Walk to where the road begins") : `Place ${BUILDS[plannedKind]}`;
   const step = $("step");
+  const animal = mountable();
   const wheels = !!walker && !walker.riding && !walker.swimming && (!!parked() || cities.within(walker.place.at, 4.5));
-  step.hidden = walker ? !walker.riding && !wheels && toShip() > 22 : !ship.landed || mode === "free";
-  step.textContent = `${walker?.riding ? "Get out" : wheels ? "Drive" : walker ? "Get in" : "Step out"}${touch ? "" : " (G)"}`;
+  step.hidden = walker ? !walker.riding && !wheels && !animal && toShip() > 22 : !ship.landed || mode === "free";
+  step.textContent = `${walker?.mount ? "Get off" : walker?.riding ? "Get out" : parked() ? "Drive" : animal ? "Climb on" : wheels ? "Drive" : walker ? "Get in" : "Step out"}${touch ? "" : " (G)"}`;
   // Buttons show only where they do something.
-  document.body.classList.toggle("riding", !!walker?.riding);
+  document.body.classList.toggle("riding", !!walker?.riding && !walker.mount);
   document.body.classList.toggle("wet", !!walker?.swimming);
   document.body.classList.toggle("low", !walker && flight.nearest !== STAR && flight.altitude < 20);
   $("speed").textContent = speed;
@@ -1247,13 +1285,13 @@ function drawInstruments(flight: Flight, positions: Vec[]): void {
   const nearName = flight.nearest === STAR ? "the star" : view!.planets[flight.nearest]!.name;
   $("altitude").textContent = walker ? `On foot on ${nearName}, ${number(toShip())} m from the ship`
     : ship.landed && flying() ? `Landed on ${nearName}` : `${distanceText(flight.altitude)} above ${flight.diving ? "the sea floor of " : ""}${nearName}`;
-  $("status").textContent = walker ? (walker.riding ? "Driving. Shift for full speed" : walker.flying ? "Jetpack" : walker.depth > 2.4 ? `Diving in ${LIQUIDS[view!.planets[walker.place.body]!.liquid].name}, ${number(walker.depth)} m deep, ${number(walker.clear)} m to the bottom. Space up, V down` : walker.swimming ? `Swimming in ${LIQUIDS[view!.planets[walker.place.body]!.liquid].name}. V to dive` : "")
+  $("status").textContent = walker ? (walker.mount ? "Riding. Shift to gallop, Space to jump" : walker.riding ? "Driving. Shift for full speed" : walker.flying ? "Jetpack" : walker.depth > 2.4 ? `Diving in ${LIQUIDS[view!.planets[walker.place.body]!.liquid].name}, ${number(walker.depth)} m deep, ${number(walker.clear)} m to the bottom. Space up, V down` : walker.swimming ? `Swimming in ${LIQUIDS[view!.planets[walker.place.body]!.liquid].name}. V to dive` : "")
     : ship.landed && flying() ? (ship.diving ? "On the sea floor. R to rise" : isLiquid(ship.nearest, unit(rebase(ship.place, ship.nearest, positions).at)) ? "R or W to take off, V to dive" : "R or W to take off")
     : ship.diving && flying() ? `Diving in ${LIQUIDS[view!.planets[ship.nearest]!.liquid].name}, ${distanceText(ship.depth)} deep. V down, R up`
     : flight.autopilot === null ? (flight.throttle < 0 ? "Reversing" : flying() && flight.nearest !== STAR && flight.altitude < 5 ? "V to go down and land, R to rise" : "") : `${flight.site ? "Landing on" : "Flying to"} ${flight.autopilot === STAR ? "the star" : view!.planets[flight.autopilot]!.name}`;
   if (touch) {
     // A phone has room for the few words that matter now.
-    if (near?.mind && $("company").textContent) $("company").textContent = `${near.species.name}: ${thought(near.mind, near.swims).split(/[.,]/)[0]!.toLowerCase()}`;
+    if (near?.mind && $("company").textContent) $("company").textContent = `${near.species.name}: ${thought(near.mind, near.swims, near.species.domain).split(/[.,]/)[0]!.toLowerCase()}`;
     $("altitude").textContent = walker ? (walker.depth > 2.4 ? `${number(walker.depth)} m deep` : "") : ship.landed && flying() ? "" : distanceText(flight.altitude);
     if (walker || flight.autopilot === null) $("status").textContent = "";
   }
