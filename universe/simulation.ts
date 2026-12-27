@@ -3,6 +3,7 @@ import {
   ageOf, awaken, build, inherited, multiply, teach, temper, transmute, unbuild, type Building, type BuildingKind, type GroundKind, type Nature,
   advanceSystem, chance, createDesignedSystem, CYCLES_PER_YEAR, domainOf, energyReport, favour, generateSystem, giftsOf, guide, introduce, leanings, liveThrough, nameFor, organismFor, prospects,
   LIQUID_KINDS, missingFor, react, sendLife, STEPS, terraform, type Gas, type Liquid, type Challenge, type LeapId, type Leaning, type Prospect, type Domain, type Orbit, type Role, type Star, type StarSystem, type SystemDesign, type Urge, type Work, type World,
+  stock,
 } from "../src/index.ts";
 import { appearance, type Appearance } from "./appearance.ts";
 
@@ -11,6 +12,7 @@ export type Order =
   | { type: "advance"; cycles: number }
   | { type: "skip"; years: number }
   | { type: "release"; planet: number; region: string; domain: Domain; role: Role }
+  | { type: "stock"; planet: number; region: string }
   | { type: "favour"; planet: number; leap: LeapId }
   | { type: "guide"; planet: number; species: string; urge: Urge }
   | { type: "power"; planet: number; species: string; power: "awaken" | "teach" | "bless" | "smite" }
@@ -170,7 +172,8 @@ export function obey(order: Order): SystemView {
     });
   else {
     const world = worldOf(order.planet);
-    if (order.type === "favour") favour(world, order.leap);
+    if (order.type === "stock") stock(world, order.region);
+    else if (order.type === "favour") favour(world, order.leap);
     else if (order.type === "guide") guide(world, order.species, order.urge);
     else if (order.type === "power") {
       if (order.power === "awaken") awaken(world, order.species);

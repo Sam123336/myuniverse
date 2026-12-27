@@ -26,6 +26,8 @@ export interface Ground {
   gravity: number;
   /** Where one has to be so as not to stand inside something. */
   clear?: (at: Vec) => Vec;
+  /** Top of what one could stand on there, km from the centre, or 0. */
+  stand?: (at: Vec) => number;
 }
 
 const WALK = 3.2;
@@ -52,6 +54,8 @@ export class Walker {
   clear = 0;
   /** At the wheel of a vehicle: fast, on the ground, and not into the sea. */
   riding = false;
+  /** On the back of an animal instead: how fast it walks and runs, m/s, and how high one sits, m. */
+  mount: { walk: number; run: number; seat: number } | null = null;
   /** Distance walked, for the swing of the legs. */
   walked = 0;
 
@@ -76,7 +80,7 @@ export class Walker {
     const push = Math.min(1, length(wish));
     this.swimming = ground.water(up);
     this.depth = 0;
-    const top = this.riding ? (steps.run ? 30 : 13) : (this.swimming ? 0.5 : 1) * (steps.run ? RUN : WALK) * (this.flying ? 1.4 : 1);
+    const top = this.mount ? this.mount[steps.run ? "run" : "walk"] : this.riding ? (steps.run ? 30 : 13) : (this.swimming ? 0.5 : 1) * (steps.run ? RUN : WALK) * (this.flying ? 1.4 : 1);
     this.speed += (push * top - this.speed) * (1 - Math.exp(-dt * (this.riding ? 1.2 : this.grounded ? 9 : 2.5)));
     if (push > 0.05) {
       // Straight behind there is no nearer side to turn to, so begin with a quarter turn.
@@ -100,7 +104,7 @@ export class Walker {
     if (this.swimming && !this.flying && this.dive(dt, steps, ground, push)) return;
     const pull = 9.81 * ground.gravity;
     const wasGrounded = this.grounded;
-    if (steps.jump && wasGrounded && !this.riding) this.rise = 3.4;
+    if (steps.jump && wasGrounded && (!this.riding || this.mount)) this.rise = this.mount ? 5 : 3.4;
     this.flying = steps.jump && !this.riding && !wasGrounded && (this.flying || this.rise < 2);
     if (this.flying) this.rise = Math.min(9, this.rise + 9 * dt);
     else this.rise -= pull * dt;
@@ -134,7 +138,8 @@ export class Walker {
   }
 
   private floor(ground: Ground, up: Vec): number {
-    return this.swimming ? Math.max(ground.bed(up), ground.height(up) - DRAUGHT / 1000) : ground.height(up);
+    if (this.swimming) return Math.max(ground.bed(up), ground.height(up) - DRAUGHT / 1000);
+    return Math.max(ground.height(up), this.riding ? 0 : (ground.stand?.(this.place.at) ?? 0) - ground.radius);
   }
   /** Metres above the ground. */
   height(ground: Ground): number {

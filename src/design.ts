@@ -279,3 +279,16 @@ export function terraform(world: World, work: Work, regionId: string, note?: str
   else if (work === "meteor") changeRegion(world, regionId, { temperature: target.temperature + 80 }, note ?? `You dropped a meteor on ${target.name}`);
   else throw new RangeError("Unknown work");
 }
+
+/** Bring in plant-eaters and those who hunt them, where something grows. Kinds that last if there are any; nature decides about the others. */
+export function stock(world: World, regionId: string): void {
+  const grows = world.strains.filter((s) => s.regionId === regionId && s.genome.energySource !== "consumption").sort((a, b) => b.count - a.count)[0];
+  const place = getRegion(world.planet, regionId).name;
+  if (!grows) throw new RangeError(`Nothing grows in the ${place}, so animals would starve. Release a producer first`);
+  const domain = grows.genome.domain ?? "organic";
+  // Worked out on a copy, so that a refusal changes nothing.
+  const next = structuredClone(world);
+  for (const [role, count] of [["grazer", 600], ["predator", 240]] as const)
+    introduce(next, `${nameFor(domain, role)} of the ${place}`, tryOut(next, regionId, domain, role, count / 6, 150) ?? organismFor(next, regionId, domain, role), regionId, count);
+  Object.assign(world, next);
+}

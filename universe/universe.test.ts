@@ -1,17 +1,17 @@
 import { turnBack } from "./screen.ts";
 import { random } from "../src/rng.ts";
 import { plan } from "./city.ts";
-import { clearOf, type Solid } from "./solid.ts";
+import { clearOf, topUnder, type Solid } from "./solid.ts";
 import { Contest } from "./challenge.ts";
 import { Track } from "./crew.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { generateSystem, positionOf, SHOWCASE } from "../src/index.ts";
 import { appearance, blackbody, planetRadius, starRadius } from "./appearance.ts";
-import { AU, dominantBody, length, offset, rebase, scale, STAR, sub, systemPositions, unit, type Place, type Vec } from "./coordinates.ts";
+import { add, AU, dominantBody, length, offset, rebase, scale, STAR, sub, systemPositions, unit, type Place, type Vec } from "./coordinates.ts";
 import { Creatures } from "./creatures.ts";
 import { Flight, IDLE, speedLimit, type Surroundings } from "./flight.ts";
-import { catchChance, Minds, type Animal } from "./minds.ts";
+import { catchChance, Minds, youngOf, type Animal } from "./minds.ts";
 import { PlanetModel } from "./planet.ts";
 import { QUALITY } from "./quality.ts";
 import { starCatalogue } from "./sky.ts";
@@ -561,4 +561,96 @@ test("the ground underfoot is finished first, so that boots do not sink into a r
   assert.equal(planet.deepest, 17);
   assert.ok(planet.scene.children.length < 350, `${planet.scene.children.length} tiles before the last one`);
   planet.dispose();
+});
+
+/** Lets animals live for a while; the young are added as the game does. */
+function live(minds: Minds, animals: Animal[], seconds: number, dark: boolean, each: () => void = () => {}): void {
+  for (let t = 0; t < seconds; t += 0.05) {
+    const all = animals.flatMap((a) => (minds.all.has(youngOf(a.id)) ? [a, { ...a, id: youngOf(a.id) }] : [a]));
+    minds.step(0.05, all, null, () => true, undefined, dark);
+    each();
+  }
+}
+const spot = (i: number): Vec => [6000, (i % 4) * 0.01, Math.floor(i / 4) * 0.01];
+
+test("animals pair up, have young that grow, sleep at night, and die of old age", () => {
+  const herd = Array.from({ length: 8 }, (_, i) => still(`${i}`, { at: spot(i), home: spot(i) }));
+  const share = (dark: boolean) => {
+    const minds = new Minds(seeded(11));
+    let [asleep, all, smallest] = [0, 0, 1];
+    live(minds, herd, 500, dark, () => {
+      for (const [id, m] of minds.all) {
+        all++;
+        asleep += Number(m.doing === "sleep");
+        if (id === youngOf(id)) smallest = Math.min(smallest, m.grown);
+      }
+    });
+    assert.ok(minds.born > 0 && minds.aged > 0 && smallest < 0.35, `${minds.born} born, ${minds.aged} aged, ${smallest}`);
+    assert.equal(minds.caught, 0);
+    return asleep / all;
+  };
+  const [day, night] = [share(false), share(true)];
+  assert.ok(day > 0.02 && night > day * 1.3, `${day} by day, ${night} by night`);
+});
+
+test("hunters without prey starve, unless they eat plants or the weak of their own kind", () => {
+  const pack = (grazes: boolean, tall: (i: number) => number) => {
+    const minds = new Minds(seeded(4));
+    live(minds, Array.from({ length: 6 }, (_, i) => still(`${i}`, { hunts: true, grazes, tall: tall(i), at: spot(i), home: spot(i) })), 400, false);
+    return minds;
+  };
+  const [alike, mixed] = [pack(false, () => 2), pack(true, (i) => 1.5 + i * 0.3)];
+  assert.ok(alike.starved > 0 && alike.caught === 0, `${alike.starved} starved, ${alike.caught} caught`);
+  assert.ok(mixed.starved < alike.starved && mixed.caught > 0, `${mixed.starved} starved, ${mixed.caught} caught`);
+});
+
+test("grazers and hunters can be brought in where something grows, and nowhere else", () => {
+  obey({ type: "start", seed: 2, design: SHOWCASE });
+  const planet = obey({ type: "stock", planet: 0, region: "equator" }).planets[0]!;
+  const there = (role: string) => planet.species.filter((s) => s.role === role && s.where["equator"]).length;
+  assert.ok(there("grazer") > 0 && there("predator") > 0);
+  const barren = planet.regions.find((r) => r.alive === 0);
+  if (barren) assert.throws(() => obey({ type: "stock", planet: 0, region: barren.id }), /Nothing grows/);
+});
+
+test("one can stand on top of things, and falls off their edge", () => {
+  const car = { id: "car", a: [5000, 0, -0.002] as Vec, b: [5000, 0, 0.002] as Vec, r: 1, low: 0, high: 1.5, boxed: true };
+  const land: Ground = { radius: 5000, height: () => 0, water: () => false, bed: () => 0, gravity: 1, clear: (at) => clearOf(at, 0.35, 1.8, [car]), stand: (at) => topUnder(at, [car]) };
+  const still: Steps = { ahead: 0, right: 0, run: false, jump: false, dive: 0, tilt: 0 };
+  const w = new Walker({ body: 0, at: [5000.004, 0, 0] }, [0, 1, 0]);
+  const up = () => (length(w.place.at) - 5000) * 1000;
+  for (let i = 0; i < 180; i++) w.step(1 / 60, still, land);
+  assert.ok(w.grounded && Math.abs(up() - 1.5) < 0.05, `${up()} m up`);
+  for (let i = 0; i < 120; i++) w.step(1 / 60, { ...still, ahead: 1 }, land);
+  assert.ok(w.grounded && Math.abs(up()) < 0.05, `${up()} m up`);
+});
+
+test("an animal carries its rider far from home, and stays where it is left", () => {
+  const view = obey({ type: "start", seed: 2, design: SHOWCASE });
+  const p = { ...view.planets[0]!, regions: view.planets[0]!.regions.map((r) => ({ ...r, alive: 1e5 })) };
+  const model = new PlanetModel(9, p.look, QUALITY.performance);
+  const creatures = new Creatures();
+  let clock = 0;
+  const frame = (d: Vec) => {
+    const at = scale(d, p.look.radius + model.ground(d));
+    creatures.update(at, at, 0, model, p, [1, 0, 0], new Vector3(1, 1, 1), (clock += 0.05), null, true);
+    return at;
+  };
+  // Somewhere dry, with company.
+  let start: Vec = [1, 0, 0];
+  for (let k = 0; k < 40 && !creatures.rideable; k++) {
+    start = unit([Math.cos(k), 0.3 * Math.sin(3 * k), Math.sin(k)]);
+    for (let i = 0; i < 3; i++) if (!model.isSea(start)) frame(start);
+  }
+  const animal = creatures.rideable!;
+  assert.ok(animal.seat > 0.3 * animal.tall && animal.seat < animal.tall, `${animal.seat} of ${animal.tall} m`);
+  creatures.mount();
+  let at = start;
+  for (let i = 0; i < 100; i++) {
+    at = frame(unit(add(start, [0, 0, (i * 0.01) / p.look.radius])));
+    assert.ok(creatures.carry(at, [0, 1, 0], 10, i), `lost after ${i * 10} m`);
+  }
+  creatures.dismount();
+  for (let i = 0; i < 5; i++) frame(unit(at));
+  assert.ok(creatures.rideable!.distance < 5 && creatures.rideable!.species === animal.species);
 });

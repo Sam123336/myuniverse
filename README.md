@@ -159,6 +159,8 @@ The state is saved in the browser as you play. **Start over** resets it.
 
 In your own universe you can do what no natural law would. Visitors cannot.
 
+- **Bring grazers and hunters** puts plant-eaters and meat-eaters where you stand. Grazers usually settle; on a poor
+  planet the hunters may die out again.
 - **Give it a mind** makes any animal species conscious. **Protective** ones drive off whoever hunts one of them,
   **curious** ones come to you and follow, **peaceful** ones hunt less, **fierce** ones hunt more.
 - **Teach next age** moves a conscious species one age on. Without you it gets there by chance, over millions of years.
@@ -246,12 +248,27 @@ machines have their own.
 
 ### Animals think
 
-Animals near you have hunger, breath and fear. Every few seconds each weighs what it could do (hunt, eat, rest, wander,
-watch you) and chance decides, by those odds. A hunt succeeds with a chance that follows from size, speed, breath and
+Animals near you have hunger, breath, fear, tiredness and an age. Every few seconds each weighs what it could do (hunt,
+eat, rest, sleep, find a mate, wander, watch you) and chance decides, by those odds. A hunt succeeds with a chance that follows from size, speed, breath and
 herds. Walk up to an animal to read its mind: *Hunting, 48% likely to succeed. Hunger 63%.* A species that has become
 conscious weighs its chances better, flees earlier and is curious about you.
 
+![Two hunters chase a frightened grazer](docs/images/hunt.jpg)
+
+On foot you see what they feel over their heads: 🎯 hunting, 😱 afraid, 🤤 hungry, 🍖 or 🌿 eating, 💤 asleep, 🥱 tired,
+😮‍💨 out of breath, ❤️ pairing up, 🐣 newborn, 🛡️ defending its own, 💀 dead. Most sleep at night. Pairs have young that
+follow their mother and grow up in about a minute. Animals die by a hunter, of hunger or of old age, and hunters and
+scavengers eat the dead. Where only one kind of hunter is left, the strong turn on the weak.
+
 ![Sea dragons, two steps of evolution later](docs/images/sea-dragons.jpg)
+
+### Riding
+
+![Riding a grazer across the plain](docs/images/ride.jpg)
+
+Walk up to a land animal slowly, or it runs away, and press **G** to climb on. Steer as you walk, **Shift** gallops,
+**Space** jumps, **G** gets you off. It can be hunted under you. Vehicles are driven with **G** too, and with a jump and
+the jetpack you can stand on top of them, on roofs and on your ship.
 
 ### Playing together
 
@@ -557,7 +574,7 @@ bundler: types are stripped from the TypeScript files and the browser loads them
 - Buildings do not use up material or energy in the simulation.
 - Life in the simulation is millimetres small. It is drawn about a thousand times larger, and its looks are invented.
 - Hunts near you are played out for the eye. The numbers of each species come from the engine, which counts who eats whom
-  by itself, and an animal killed before you is soon replaced by a young one. Nothing attacks you.
+  by itself: births and deaths you watch do not change them, and a dead animal is soon replaced by a young one. Nothing attacks you.
 - A reaction turns the whole sea at once and costs only the gas; its heat is left out.
 - Apart from water, a sea's liquid does not feed or poison life; other seas just leave little water for carbon life.
 - Others are seen about two seconds late: positions go through the database once a second. That suits friends, not crowds.
