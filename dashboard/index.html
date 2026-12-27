@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pyraxis life monitor</title>
+<meta name="claude:search" content="A live simulation of life on a volcanic planet that runs in the page. Watch populations, food webs and evolving species across six habitats drawn as a landscape cross-section, then change the climate, trigger eruptions or release a designed organism, and rewind if it goes wrong. An ecosystem sandbox and evolution simulator dashboard in the spirit of SimEarth.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#1b1412);--ink:light-dark(#201512,#f6ebe6);--soft:light-dark(#6a5750,#bda9a1);
+--line:light-dark(#e4d9d3,#40302a);--sky:light-dark(#eba884,#4c2329);--skyink:light-dark(#2b1410,#ffeee6);
+--panel:light-dark(#f8ece5,#281d19);--act:light-dark(#b8330d,#ff8a5e);--actink:light-dark(#ffffff,#2b1007);
+--grazer:light-dark(#2a78d6,#338ced);--producer:light-dark(#1baa7c,#00a888);--decomposer:light-dark(#eda100,#d28e05);
+--predator:light-dark(#e34948,#e34948);--omnivore:light-dark(#4a3aa7,#9887ef)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Semi Condensed",Barlow,system-ui,sans-serif;font-weight:700;line-height:1.1;margin:0}
+h1{font-size:clamp(34px,5vw,50px)}h2{font-size:27px}h3{font-size:19px}
+p{margin:0}[hidden]{display:none!important}
+.w{max-width:1240px;margin-inline:auto;padding-inline:max(16px,3vw)}
+.soft{color:var(--soft);font-size:14px}
+header{background:var(--sky);color:var(--skyink);padding-top:22px}
+header .w{display:flex;flex-wrap:wrap;gap:14px 32px;align-items:end;justify-content:space-between}
+#time{font-weight:500;font-variant-numeric:tabular-nums}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1.5px solid currentColor;border-radius:6px;background:none;font-weight:600;cursor:pointer}
+button:hover:not(:disabled){background:color-mix(in srgb,currentColor 12%,transparent)}
+button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--act);border-color:var(--act);color:var(--actink)}
+button.main:hover{background:color-mix(in srgb,var(--act) 86%,var(--ink))}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+header :focus-visible{outline-color:var(--skyink)}
+select,input:not([type=range]){min-height:44px;width:100%;padding:0 10px;border:1.5px solid var(--soft);border-radius:6px;background:var(--bg);font-size:16px}
+header select{width:auto;border-color:currentColor;background:transparent}header option{color:#201512;background:#fff}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--act);cursor:pointer}
+label{display:block;font-weight:500}
+label output{float:right;font-weight:600;font-variant-numeric:tabular-nums}
+
+#land{background:var(--sky);overflow-x:auto;overscroll-behavior-x:contain}
+#scene{position:relative;min-width:850px;height:380px}
+#scene svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+#places{position:absolute;inset:0;display:grid;grid-template-columns:repeat(6,1fr)}
+#places button{display:flex;flex-direction:column;justify-content:end;align-items:flex-start;gap:0;height:100%;border:0;border-radius:0;color:#fff;text-align:left;padding:0 12px 12px;line-height:1.25;font-size:16px;white-space:nowrap}
+#places button span{font-weight:400;font-size:14px}
+#places button:hover{background:rgb(255 255 255/.08)}
+#places button[aria-pressed=true]{box-shadow:inset 0 -7px #ff9a5c;background:linear-gradient(transparent 45%,rgb(255 255 255/.16) 62%)}
+#places button:focus-visible{outline-color:#fff;outline-offset:-5px}
+
+section{padding-block:36px}
+.head{display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:space-between;align-items:end;margin-bottom:18px}
+#charts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:20px 26px}
+#charts .plot{display:block;width:100%;height:110px;touch-action:pan-y}
+.num{font:700 30px/1.1 "Barlow Semi Condensed",Barlow,sans-serif;font-variant-numeric:tabular-nums}
+.key{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:6px}
+#tip{position:fixed;z-index:5;pointer-events:none;background:var(--ink);color:var(--bg);padding:8px 12px;border-radius:6px;font-size:14px;display:none;font-variant-numeric:tabular-nums}
+#tip b{display:inline-block;min-width:4.6em;text-align:right;margin-right:8px}
+
+.steer{background:var(--panel)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px clamp(28px,5vw,72px)}
+.stackd{display:grid;gap:14px;align-content:start}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}
+#error{color:var(--act);font-weight:600}
+.meal{display:grid;grid-template-columns:minmax(0,1fr) 5em;gap:0 12px;padding-block:6px}
+.meal i{grid-column:1/-1;height:8px;border-radius:0 4px 4px 0;min-width:2px}
+.meal span:nth-child(2){text-align:right;font-variant-numeric:tabular-nums}
+
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-weight:500;color:var(--soft);font-size:14px;text-align:left}
+th,td{padding:8px 10px 8px 0;border-bottom:1px solid var(--line);vertical-align:middle}
+.r{text-align:right}
+td button{border:0;padding:0;min-height:44px;text-align:left;line-height:1.25}
+td button span{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+tr.on td{background:var(--panel)}
+td svg{display:block;width:100%;height:28px}
+#log{list-style:none;margin:0;padding:0;max-height:520px;overflow-y:auto}
+#log li{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+#log span{color:var(--soft);font-variant-numeric:tabular-nums}
+#log .you{font-weight:600}
+summary{cursor:pointer;padding-block:10px;font-weight:600;width:fit-content}
+.scroll{overflow-x:auto}
+footer{border-top:1px solid var(--line);padding-block:26px 48px}
+@media(max-width:1000px){#charts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}#charts{grid-template-columns:repeat(2,minmax(0,1fr))}#scene{height:330px}section{padding-block:28px}}
+@media(max-width:420px){.fields{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <div class="w">
+    <div>
+      <h1>Life on Pyraxis</h1>
+      <p id="time">Growing the first ecosystem…</p>
+    </div>
+    <div class="row">
+      <button id="play" class="main">Pause</button>
+      <button id="skip">Skip 200 cycles</button>
+      <select id="speed" aria-label="Speed">
+        <option value="10">10 cycles a second</option>
+        <option value="40" selected>40 cycles a second</option>
+        <option value="200">200 cycles a second</option>
+        <option value="1000">As fast as possible</option>
+      </select>
+      <button id="undo" disabled>Undo last change</button>
+    </div>
+  </div>
+</header>
+<div id="land" tabindex="0" role="region" aria-label="Cross-section of the planet. Choose a habitat.">
+  <div id="scene"><svg id="ground" aria-hidden="true"></svg><svg id="dots" aria-hidden="true"></svg><div id="places"></div></div>
+</div>
+
+<main>
+<section><div class="w">
+  <div class="head">
+    <div><h2>Who is alive</h2><p class="soft">Each chart has its own scale. Dashed lines mark your actions. In the landscape, ten times the organisms shows as a few more marks.</p></div>
+    <div class="row"><label for="span" class="soft">Show</label>
+      <select id="span" style="width:auto"><option value="500">last 500 cycles</option><option value="2000" selected>last 2,000 cycles</option><option value="0">all of history</option></select></div>
+  </div>
+  <div id="charts"></div>
+  <details><summary>Show these numbers as a table</summary><div class="scroll"><table id="numbers"></table></div></details>
+</div></section>
+
+<section class="steer"><div class="w two">
+  <div class="stackd">
+    <div><h2 id="where"></h2><p class="soft">Pick another habitat in the landscape above. Changes apply when you let go.</p></div>
+    <div class="fields" id="env"></div>
+    <div class="row" id="acts"></div>
+    <h3>Who eats whom here</h3>
+    <div id="web"></div>
+  </div>
+  <form class="stackd" id="maker">
+    <div><h2>Release an organism</h2><p class="soft">Start from a known organism, then change it. The ecosystem decides whether it lives.</p></div>
+    <div class="fields">
+      <label for="preset">Start from<select id="preset"></select></label>
+      <label for="name">Name<input id="name" maxlength="30" required autocomplete="off"></label>
+      <label for="energy">Lives on<select id="energy"><option value="chemical">Chemical energy</option><option value="photosynthesis">Light</option><option value="consumption">Other life</option></select></label>
+      <label for="count">How many<input id="count" type="number" min="1" max="1000000" step="1" value="300" required></label>
+    </div>
+    <div class="fields" id="genes"></div>
+    <p id="match" aria-live="polite"></p>
+    <p id="error" role="alert"></p>
+    <div class="row"><button class="main" id="release"></button></div>
+  </form>
+</div></section>
+
+<section><div class="w two">
+  <div>
+    <div class="head"><h2>Species</h2><label class="row soft" for="gone" style="min-height:44px"><input type="checkbox" id="gone" style="width:20px;min-height:20px;height:20px;accent-color:var(--act)">Include lost species</label></div>
+    <table><thead><tr><th>Name</th><th class="r">Alive</th><th class="r">Peak</th><th style="padding-left:16px">Lives in</th></tr></thead><tbody id="species"></tbody></table>
+  </div>
+  <div id="detail"></div>
+</div></section>
+
+<section style="padding-top:0"><div class="w two">
+  <div><h2 style="margin-bottom:12px">What has happened</h2><ol id="log" tabindex="0" aria-label="Event log"></ol></div>
+  <form class="stackd" id="restart">
+    <div><h2>Start over</h2><p class="soft">The same seed and the same actions at the same moments give the same history. You can undo this too.</p></div>
+    <label for="scenario">Begin with<select id="scenario"><option value="full">A full food web</option><option value="vacant">Producers and scavengers, nobody grazing</option><option value="producers">Producers only</option><option value="empty">A lifeless planet where life may emerge</option></select></label>
+    <label for="seed">Seed<input id="seed" type="number" step="1" value="42" required></label>
+    <div class="row"><button>Start this planet</button></div>
+  </form>
+</div></section>
+</main>
+<footer><p class="w soft">A game model, not a prediction about real life. “Cycles” have no real-world length. Your planet is saved in this browser only.</p></footer>
+<div id="tip" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

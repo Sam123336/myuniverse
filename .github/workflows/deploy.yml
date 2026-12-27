@@ -1,0 +1,64 @@
+# Tests every change. A push to main that passes goes live on Vercel.
+# Needs three repository secrets: VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID (see README.md).
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  VERCEL_CLI: vercel@69.10.0
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Never two at once, and never stop one halfway.
+    concurrency: vercel-production
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - name: Check for the Vercel secrets
+        id: vercel
+        run: |
+          if [ -n "$VERCEL_TOKEN" ] && [ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Not deployed: add the secrets VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.vercel.outputs.ready
+      - uses: actions/setup-node@v7
+        if: steps.vercel.outputs.ready
+        with:
+          node-version: 24
+          cache: npm
+      # The CLI reads the token from VERCEL_TOKEN.
+      - name: Build and deploy
+        if: steps.vercel.outputs.ready
+        run: |
+          npx --yes "$VERCEL_CLI" pull --yes --environment=production
+          npx --yes "$VERCEL_CLI" build --prod
+          npx --yes "$VERCEL_CLI" deploy --prebuilt --prod

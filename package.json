@@ -1,0 +1,32 @@
+{
+  "name": "life-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "demo": "node examples/run.ts",
+    "demo:foodweb": "node examples/foodweb.ts",
+    "demo:diet": "node examples/diet.ts",
+    "demo:physics": "node examples/physics.ts",
+    "demo:planets": "node examples/generate.ts",
+    "demo:system": "node examples/system.ts",
+    "demo:deeptime": "node examples/deeptime.ts",
+    "dashboard": "node dashboard/serve.ts",
+    "test": "node --test",
+    "typecheck": "tsc && tsc -p universe",
+    "universe": "node dashboard/serve.ts",
+    "build": "node dashboard/build.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "0.188.0",
+    "typescript": "^7.1.2"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  }
+}
