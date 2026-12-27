@@ -121,7 +121,18 @@ export function tilePoint({ face, level, x, y }: Tile, u: number, v: number): Ve
   }
 }
 
-export const DEEPEST = 14;
+/** The tile of this level that a direction points at. */
+export function tileAt([x, y, z]: Vec, level: number): Tile {
+  const [ax, ay, az] = [Math.abs(x), Math.abs(y), Math.abs(z)];
+  const [face, a, b] = ax >= ay && ax >= az ? (x > 0 ? [0, -z / ax, y / ax] : [1, z / ax, y / ax])
+    : ay >= az ? (y > 0 ? [2, x / ay, -z / ay] : [3, x / ay, z / ay])
+    : z > 0 ? [4, x / az, y / az] : [5, -x / az, y / az];
+  const cell = (t: number) => Math.min(2 ** level - 1, Math.floor(((Math.atan(t) / (Math.PI / 4) + 1) / 2) * 2 ** level));
+  return { face, level, x: cell(a), y: cell(b) };
+}
+
+/** Corners about 2 m apart, so that feet and wheels meet the ground that is drawn. */
+export const DEEPEST = 17;
 /** Edge length of a tile as a share of the planet's radius. */
 export const tileSize = (level: number) => Math.PI / 2 / 2 ** level;
 

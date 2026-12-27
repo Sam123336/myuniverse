@@ -8,8 +8,8 @@ This repository holds three things that build on each other:
 
 | Part | What it is | Where |
 | --- | --- | --- |
-| **3D star system** | Fly a spaceship between a star and its planets, on a computer or a phone | `universe/`, at `/universe/` |
-| **Life dashboard** | Watch and steer the evolution of life on one volcanic planet, with charts | `dashboard/`, at `/` |
+| **3D star system** | Build planets, fly to them, land, walk among what lives there, and steer its evolution | `universe/`, at `/` |
+| **Life dashboard** | Watch and steer the evolution of life on one volcanic planet, with charts | `dashboard/`, at `/dashboard/` |
 | **Life engine** | The simulation behind both: physics, chemistry, evolution, orbits, deep time | `src/` |
 
 There are no 3D models, texture files or planet pictures in the project. Every star, cloud, mountain and
@@ -24,6 +24,7 @@ rivet is computed by code while you play, from a number called the *seed* and fr
 - [How it works](#how-the-3d-world-works)
 - [Files](#files)
 - [Limits of the 3D world](#limits-of-the-3d-world)
+- [Database](#database)
 - [Deploy to Vercel](#deploy-to-vercel)
 - [Life dashboard](#life-dashboard)
 - [Life engine](#life-engine)
@@ -41,8 +42,10 @@ npm run universe
 
 Then open:
 
-- http://localhost:4173/universe/ for the 3D star system
-- http://localhost:4173/ for the life dashboard
+- http://localhost:4173/ for the 3D star system
+- http://localhost:4173/dashboard/ for the life dashboard
+
+Saving universes online also needs a [database](#database). Everything else works without one.
 
 **To play on your phone** while the game runs on your computer, put both on the same Wi-Fi, start it like
 this, and open `http://<your computer's IP address>:4173/universe/` on the phone:
@@ -57,16 +60,18 @@ All commands:
 
 | Command | What it does |
 | --- | --- |
-| `npm run universe` | Serve both pages on your computer |
+| `npm run universe` | Serve both pages on your computer, with the settings in `.env` if there is one |
+| `npm run db` | Start PostgreSQL in Docker |
 | `npm run dashboard` | The same server under its older name |
 | `npm run build` | Write both pages into `dist/` as plain files for any web host |
-| `npm test` | Run every test |
+| `npm test` | Run every test. The database tests are skipped unless `DATABASE_URL` is set |
 | `npm run typecheck` | Check all types |
 | `npm run demo` and `demo:...` | Text demos of the engine, see [Run the demos](#run-the-demos) |
 
 ## How to play
 
-You start beside the most sea-covered world. Fly by hand, or choose a world and press **Fly there**: the
+You start in a system with three kinds of life: **Silica** (silicon), **Verdania** (carbon) and **Automata**
+(machines). Fly by hand, or choose a world and press **Fly there**: the
 ship steers around obstacles, slows down and stops at a good viewpoint. Any steering takes control back.
 
 Speed adapts to where you are. Near the ground you crawl; far from everything you cross the system in
@@ -86,10 +91,29 @@ above a mountain in one movement.
 | Mouse wheel | Move the camera closer or back |
 | `1` to `9` | Choose a planet |
 | `F` | Fly to the chosen world |
-| `C` | Switch between ship camera and free camera |
+| `V` / `R` | Near the ground: go down and land / rise and take off. In a sea: dive / rise |
+| `L` | Let the ship land by itself, where life is |
+| `G` | Step out of the landed ship, or get back in. Beside a vehicle: drive it, or get out |
+| `B` / `X` | Build what you chose under **Your powers** / stop building |
+| `C` | Change the view: from outside, from the cockpit, free camera |
 | `H` | Hide or show all panels, for clean pictures |
 
 The free camera flies with the same keys while the ship stays where it is.
+
+**Search** at the top right finds the planets here and the universes of others, by the name of the universe, a
+planet or its maker. Each result says how far the planet is from its star, how warm it is and what lives there.
+
+**To fly by hand**, bring the cross (where the nose points) onto your target. When the target is out of view, an
+orange arrow at the edge shows which way to turn and how far. On foot it points to your ship.
+
+![The cockpit: speed and height on the left, horizon and target in the middle, map of the system on the right](docs/images/cockpit.jpg)
+
+**Gamepad**: left stick steers, right stick looks, triggers are the throttle, `A` brakes or jumps, `B` goes down,
+`X` changes the view, `Y` steps out, shoulders roll, d-pad up takes off. **Controls**, *Show the controller on
+screen* gives you a stick and buttons for the mouse.
+
+On foot, `W` `A` `S` `D` walk, `Shift` runs, `Space` jumps and, when held, fires the jetpack. Drag to look
+around. Weak gravity means higher jumps, and in any liquid you swim (`V` dives). The panel names the creature closest to you.
 
 ### On a phone or tablet
 
@@ -104,20 +128,151 @@ Touch controls appear by themselves on touch screens. Add `?touch` to the addres
 | **Stick**, bottom left | Steer. Left and right turn, down lifts the nose. Push further to turn faster |
 | **Faster** | Hold to open the throttle. It stays where you leave it |
 | **Slower** | Hold to close the throttle, and further to reverse |
-| **Brake** | Hold to stop |
+| **Brake** | Hold to stop. On foot this is **Jump** |
+| **Up**, **Down** | Take off, or go down and land |
+| **Step out**, **Get in** | Shown when the ship stands on the ground. On foot the stick walks, and pushed fully it runs |
 | Drag on space | Look around |
 | Pinch | Move the camera closer or back |
-| Tap a world at the top, then **Fly there** | Autopilot |
+| **Search** at the top, then **Fly there** | Autopilot |
 | **Facts** | Temperature, gravity, air and life of the chosen world |
 | **Menu** | Time, camera, skipping ahead, graphics |
 
 Steering and throttle work together with two thumbs. On an upright screen the camera steps back and widens
 so that the whole ship fits. Phones begin with the Performance setting; raise it under Menu, Graphics.
 
+### Life and planets in your hands
+
+- **Build a star system**: choose a star and up to eight planets, each with its kind of life, sunlight, gravity,
+  air, water and inner heat. The design is in the address, so sharing the address shares the system.
+- **Life on ...**: choose a species and urge it to hunt, graze, grow, shrink, breed faster, roam or adapt.
+- **Reshape ...**: change sunlight, carbon dioxide and rain, drop a meteor, release new life, or send life to another planet.
+- **What may evolve next**: see below.
+- **Your powers**: see the next section.
+
+The state is saved in the browser as you play. **Start over** resets it.
+
+### Your powers
+
+![A crystal city on a diamond world](docs/images/crystal-city.jpg)
+
+In your own universe you can do what no natural law would. Visitors cannot.
+
+- **Give it a mind** makes any animal species conscious. **Protective** ones drive off whoever hunts one of them,
+  **curious** ones come to you and follow, **peaceful** ones hunt less, **fierce** ones hunt more.
+- **Teach next age** moves a conscious species one age on. Without you it gets there by chance, over millions of years.
+- **Double them** and **Strike down** change how many there are.
+- **Turn the ground into** another material, see below.
+- **Build**: road, house, tower, hall, vehicle, lamp, monument or a whole city. Land, step out, choose, and press `B`
+  where you stand. A road needs two or more points. **Remove what is nearest** takes it away again.
+
+| Age | Carbon life | Silicon life | Machines |
+| --- | --- | --- | --- |
+| 1 | Fire and huts | Crystal halls | Workshops |
+| 2 | Roads and houses | Light paths | Steel tracks |
+| 3 | Cars | Gliding slabs | Haulers |
+| 4 | Electric cities | Shining spires | Data towers |
+| 5 | Flying cars | Shard flyers | Cargo drones |
+| 6 | Spaceflight | Star seeds | Launch towers |
+
+A conscious species founds a city when you first come near, and it grows with their age. Carbon life builds rings and
+avenues, silicon life hexagons, machines a grid. **Land by itself** (`L`) sets you down beside it. Press `G` next to a
+car to drive it, with `Shift` for full speed.
+
+![A street in a city of carbon life](docs/images/city-street.jpg)
+
+### What planets are made of
+
+Choose the ground in the builder, or change it later with your powers. It decides colour, plants and crystals, and how
+much carbon, silicon and metal life finds there.
+
+| Ground | Made of |
+| --- | --- |
+| Rock | Silicates |
+| Carbon planet | Graphite, C |
+| Diamond world | Diamond, C, pressed from graphite above 5 GPa. It glitters |
+| Phosphorus world | White phosphorus, P₄. It glows in the dark |
+| Iron world | Iron, Fe |
+| Glass desert | Silica, SiO₂ |
+| Salt world | Salt, NaCl |
+
+![Night on a phosphorus world](docs/images/phosphorus-night.jpg)
+
+### Life goes its own way
+
+![Crystal titans and shard gliders on a silicon world](docs/images/titans.jpg)
+
+Every planet lists the great steps that may come next, each with its chance per million years and the reason for it.
+Chances follow from the world: thick air helps wings, weak gravity helps giants.
+
+| Step | Carbon life | Silicon life | Machines |
+| --- | --- | --- | --- |
+| Forest | Great forests | Crystal spires | Power towers |
+| Giants | Dinosaurs | Crystal titans | Walking colossi |
+| Flight | Wings | Gliding shards | Rotors |
+| Then, in order | Herds, language, tools, **consciousness**, villages | Clusters, song, shaped stone, **a slow mind**, halls | Swarms, a network, self-made parts, **self-awareness**, factories |
+
+**Favour** doubles a chance, up to three times. Every species also has its own inclinations with their odds; you can
+urge it, and once it has a mind it decides for itself. Asteroids strike by chance.
+
+**One real day away is a million years there** (five days at most). When you come back, a list says what happened.
+The dice are real: two visits to the same planet can end differently.
+
+### Seas, and what lies in them
+
+![A hunting shark over the sea floor](docs/images/dive.jpg)
+
+A sea can be made of six liquids. Each freezes and boils where the real one does, and air pressure moves its boiling
+point. Choose one in the builder, or start a reaction under **Reshape**, which takes its gas from the planet's air:
+
+| Sea | Liquid at 1 atm | Reaction |
+| --- | --- | --- |
+| Water | -2 to 100 °C | 2 H₂ + O₂ → 2 H₂O |
+| Ammonia water | -90 to 25 °C | 2 N₂ + 6 H₂O → 4 NH₃ + 3 O₂ |
+| Methane and ethane | -183 to -95 °C | CO₂ + 4 H₂ → CH₄ + 2 H₂O |
+| Sulphuric acid | 10 to 337 °C | 2 SO₂ + O₂ + 2 H₂O → 2 H₂SO₄ |
+| Molten sulphur | 115 to 445 °C | SO₂ + 2 H₂S → 3 S + 2 H₂O |
+| Molten rock | 700 to 2,900 °C | the crust melts |
+
+![Swimming in a lava ocean](docs/images/lava-sea.jpg)
+
+**To dive**, press `V` in the sea, on foot or in the landed ship; `Space` (on foot) or `R` (ship) brings you up. On
+foot you swim where you look. The suit and the ship stand every liquid. Light fades with depth, then your lamp takes
+over. The ship can rest on the sea floor, and you can step out there.
+
+Swimmers live at every depth: fish, sharks and drifting bells, and sea dragons once giants have evolved. Silicon life and
+machines have their own.
+
+### Animals think
+
+Animals near you have hunger, breath and fear. Every few seconds each weighs what it could do (hunt, eat, rest, wander,
+watch you) and chance decides, by those odds. A hunt succeeds with a chance that follows from size, speed, breath and
+herds. Walk up to an animal to read its mind: *Hunting, 48% likely to succeed. Hunger 63%.* A species that has become
+conscious weighs its chances better, flees earlier and is curious about you.
+
+![Sea dragons, two steps of evolution later](docs/images/sea-dragons.jpg)
+
+### Playing together
+
+![Two pilots next to their ships, each in their own colour](docs/images/friends.jpg)
+
+**Log in to play with friends** makes a pilot: a name, a password and a colour for your ship and suit. Under **Save
+online**, give your universe a name. Friends find it with the search, or open its address, and you see each other fly
+and walk. The owner's changes are kept; a visitor's last until they leave, or can be saved as a universe of their own.
+
+### Challenges
+
+Each planet has one, chosen in the builder or else by what suits it. Best times are kept for universes saved online.
+
+| Challenge | Goal |
+| --- | --- |
+| Beacon run | On foot: reach 8 beacons in turn |
+| Ring flight | By ship, low over the ground: fly through 8 rings |
+| Meet the locals | On foot: walk up to several kinds of life |
+
 ### Time
 
 The simulation keeps running while you fly. Choose real time, 1 hour, 1 day or 10 days a second, or stop
-time. **Skip through time** jumps 1,000, 1 million or 100 million years ahead. The engine computes that in a
+time. **Skip through time** jumps from 1 year to 100 million years ahead. The engine computes that in a
 separate thread, so you can keep flying, and the planets then change to their new climate.
 
 ### Graphics settings
@@ -142,7 +297,7 @@ planets and sky. Not every seed can start life; the page says so when one cannot
 
 ## What is out there
 
-Everything below is seed 3, the standard system, about six years after life began. The numbers come from
+Everything below is seed 3 (`/universe/?seed=3`), about six years after life began. The numbers come from
 the engine. Your own visit will drift away from them as time passes.
 
 | | Pheo | Silothor | Nexusli |
@@ -276,6 +431,9 @@ The pictures in this file are screenshots of the game, kept in `docs/images/`:
 | `galaxy.jpg`, `nebula.jpg` | Deep space |
 | `ship.jpg`, `engines.jpg` | The ship |
 | `phone-upright.jpg`, `phone-sideways.jpg` | Touch controls |
+| `cockpit.jpg`, `titans.jpg`, `friends.jpg` | The cockpit, evolved silicon life, two players |
+| `crystal-city.jpg`, `city-street.jpg`, `phosphorus-night.jpg` | Cities of silicon and carbon life, glowing ground |
+| `dive.jpg`, `lava-sea.jpg`, `sea-dragons.jpg` | Under water, a lava ocean, giants of the sea |
 | `dashboard.jpg` | The life dashboard |
 
 ## How the 3D world works
@@ -324,8 +482,8 @@ for another, your position is rewritten from the new one without anything moving
 
 1. **A point of light**, when smaller than a few pixels.
 2. **A sphere** with land, sea, clouds and air.
-3. **Tiles**: the globe is a cube blown up to a sphere. Each side splits in four, up to 14 times, near you.
-4. **Small detail**: at the deepest level, points on the ground are around ten metres apart, and the shader adds stones and stains.
+3. **Tiles**: the globe is a cube blown up to a sphere. Each side splits in four, up to 17 times, near you.
+4. **Small detail**: at the deepest level, points on the ground are a metre or two apart, and the shader adds stones and stains.
 
 New tiles grow out of their parent's shape over 0.6 seconds, so land does not jump. Tiles beyond the horizon are
 skipped, unused ones are thrown away after 8 seconds, and building them is limited to a few milliseconds a frame.
@@ -339,9 +497,9 @@ skipped, unused ones are thrown away after 8 seconds, and building them is limit
 
 ### Flight
 
-- Top speed is 0.4 times your height above the nearest surface per second, at least 0.25 km/s and at most
+- Top speed is 0.4 times your height above the nearest surface per second, at least 12 m/s and at most
   0.12 AU a second, about 60 times the speed of light. That is a game rule, not physics.
-- The ship cannot enter the ground: it stops 250 metres above it.
+- The ship cannot enter the ground. It lands on its gear, tilted like the ground below, and stands still until you take off.
 - It moves along with the nearest world, so planets do not race away when time runs fast.
 
 ## Files
@@ -353,7 +511,22 @@ skipped, unused ones are thrown away after 8 seconds, and building them is limit
 | `universe/simulation.ts` | The engine in a worker, and what it tells the page |
 | `universe/appearance.ts` | From simulation numbers to looks |
 | `universe/coordinates.ts` | Places, distances and changing the origin |
-| `universe/flight.ts` | Ship movement and autopilot |
+| `universe/flight.ts` | Ship movement, landing and autopilot |
+| `universe/walker.ts`, `astronaut.ts` | Walking, jumping and swimming; what the traveller looks like |
+| `universe/creatures.ts`, `shapes.ts` | Bodies of all kinds of life, giants, flyers and towns, and where they stand |
+| `universe/minds.ts` | What animals want and do |
+| `universe/city.ts` | Streets, buildings, traffic, and what you build yourself |
+| `universe/solid.ts` | What is solid: keeps bodies out of each other |
+| `universe/cockpit.ts` | The ship from inside |
+| `universe/crew.ts`, `challenge.ts` | Other pilots; beacons, rings and meetings against the clock |
+| `universe/hand.ts`, `finder.ts` | Panels for building and steering; the search box |
+| `universe/online.ts` | Logging in, saving, telling others where you are |
+| `api/universes.ts` | Pilots, universes, whereabouts and best times in PostgreSQL |
+| `src/liquids.ts` | What seas are made of, and the reactions between them |
+| `src/ground.ts` | What the ground is made of |
+| `src/gods.ts`, `ages.ts` | The owner's powers, temperaments and building; ages of technology |
+| `src/future.ts` | What life may become, with its odds |
+| `compose.yaml`, `.env.example` | Local database |
 | `universe/planet.ts` | One planet: tiles, surface, air |
 | `universe/terrain.ts` | Shape of the land, and which tiles to draw |
 | `universe/shaders.ts` | Shared shader code: noise, land, air, clouds |
@@ -367,19 +540,50 @@ skipped, unused ones are thrown away after 8 seconds, and building them is limit
 | `examples/` | Text demos and example planets |
 | `vercel.json`, `.github/workflows/deploy.yml` | Deployment |
 
-3D drawing uses [Three.js](https://threejs.org) 0.188.0, the only dependency at run time. There is no
+3D drawing uses [Three.js](https://threejs.org) 0.188.0, and the database [pg](https://node-postgres.com). There are no others at run time. There is no
 bundler: types are stripped from the TypeScript files and the browser loads them as they are.
 
 ## Limits of the 3D world
 
-- **Performance has not been measured**, on computers or phones. If it stutters, choose Performance.
+- **It is heavy at the Cinematic setting**: under 10 frames a second near the ground on an M4 Pro Mac, where Performance drew the same view about six times faster. If it stutters, choose Performance.
 - **Touch controls were tried in an emulated phone in Chrome, not yet on a real phone or in Safari.**
-- You can fly low but not land or walk.
-- Life is not visible as creatures or trees, only as colour on the ground where it grows there.
+- You, animals, plants, buildings and the ship are solid, as simple rounded shapes and boxes, so a tail or a branch may still
+  brush through something. The ship is stopped only by tall buildings and slides along them unharmed.
+- Each planet's life founds one city, and a planet holds at most 400 things you build. Traffic does not stop at crossings.
+- Friends see you driving as if you were walking.
+- Buildings do not use up material or energy in the simulation.
+- Life in the simulation is millimetres small. It is drawn about a thousand times larger, and its looks are invented.
+- Hunts near you are played out for the eye. The numbers of each species come from the engine, which counts who eats whom
+  by itself, and an animal killed before you is soon replaced by a young one. Nothing attacks you.
+- A reaction turns the whole sea at once and costs only the gas; its heat is left out.
+- Apart from water, a sea's liquid does not feed or poison life; other seas just leave little water for carbon life.
+- Others are seen about two seconds late: positions go through the database once a second. That suits friends, not crowds.
+- Every player's computer runs its own copy of life, so friends meet in space but may see different animals.
+- Challenge times are measured on the player's computer, so a cheat could send a false one.
+- **Wetter** and **Drier** change the climate and the life, but not the coastlines you see.
 - One star system at a time. The other stars are real places in the catalogue, but have no planets.
 - Planets do not rotate and have no moons or rings, because the engine has none.
 - Mountains do not cast shadows on the land around them.
 - There is no sound.
+
+## Database
+
+Pilots, saved universes, whereabouts and best times live in PostgreSQL. The address of the database is in the environment variable `DATABASE_URL`.
+
+On your computer, with Docker running:
+
+```bash
+cp .env.example .env
+npm run db
+npm run universe
+```
+
+On Vercel with [Neon](https://neon.tech): copy the **pooled** connection string from Neon, add it in the
+Vercel project under Settings, Environment Variables as `DATABASE_URL`, and deploy again. The tables are created
+on first use. Never put that string in the repository.
+
+Passwords are stored only as salted scrypt hashes, and ten wrong ones lock a pilot for a while. There is no e-mail, so
+a forgotten password cannot be reset. Anyone can make a pilot, and nothing limits how many.
 
 ## Deploy to Vercel
 

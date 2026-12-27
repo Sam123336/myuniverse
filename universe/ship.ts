@@ -1,6 +1,6 @@
 /** The ship's looks, in metres, nose towards -z. Everything is built from code; there are no model files. */
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, CylinderGeometry, DirectionalLight, DoubleSide, Group, HemisphereLight,
+  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight, DoubleSide, Group, HemisphereLight,
   Matrix4, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Vector3,
   type Material, type Texture,
 } from "three";
@@ -87,12 +87,21 @@ void main() {
   gl_FragColor = vec4(mix(vec3(0.16, 0.42, 1.0), vec3(0.75, 0.90, 1.0), pow(1.0 - along, 5.0) * facing) * light * 2.6, 1.0);
 }`;
 
+/** Another pilot's ship: shares every shape with yours, but has its own paint and flames. */
+export interface ShipCopy {
+  body: Group;
+  update: (thrust: number, seconds: number) => void;
+  dispose: () => void;
+}
+
 export class ShipModel {
   readonly scene = new Scene();
   readonly body = new Group();
   readonly sun = new DirectionalLight(0xffffff, 3);
   /** Light mirrored by a nearby planet. */
   readonly bounce = new HemisphereLight(0x000000, 0xffffff, 0);
+  /** Three legs that fold out near the ground. */
+  readonly gear = new Group();
   private readonly flames: Mesh[] = [];
   private readonly fire = new ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uPower: { value: 0 } }, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
@@ -102,11 +111,14 @@ export class ShipModel {
   private readonly core = new MeshStandardMaterial({ color: 0x0a0d12, emissive: 0x8fc4ff, emissiveIntensity: 0.2 });
   private readonly beacon = new MeshStandardMaterial({ color: 0x200000, emissive: 0xff2a18, emissiveIntensity: 0 });
   private readonly textures: Texture[];
+  /** Wings and engines wear the pilot's colour. */
+  private readonly paint: MeshPhysicalMaterial;
 
   constructor() {
     const [map, bumpMap] = plating();
     this.textures = [map, bumpMap];
     const skin = new MeshPhysicalMaterial({ map, bumpMap, bumpScale: 1.6, roughness: 0.42, metalness: 0.35, clearcoat: 0.25, clearcoatRoughness: 0.35, side: DoubleSide });
+    this.paint = skin.clone();
     const dark = new MeshStandardMaterial({ color: 0x24272b, bumpMap, bumpScale: 1.2, roughness: 0.5, metalness: 0.75, side: DoubleSide });
     const copper = new MeshStandardMaterial({ color: 0xa8623c, roughness: 0.32, metalness: 0.9, side: DoubleSide });
     const glass = new MeshPhysicalMaterial({ color: 0x0b1015, roughness: 0.06, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03 });
@@ -135,7 +147,7 @@ export class ShipModel {
 
     for (const side of [-1, 1]) {
       // Swept wing, thin and tapering: ribs run outwards, so build it along z and turn it.
-      const wing = add(hull([[0, 2.2, 0, 4.2, 0.26, 2.2], [3.4, 3.5, -0.1, 2.9, 0.17, 2.2], [6.2, 4.8, -0.25, 1.75, 0.1, 2.2], [6.4, 4.9, -0.25, 1.5, 0.02, 2.2]], 32), skin);
+      const wing = add(hull([[0, 2.2, 0, 4.2, 0.26, 2.2], [3.4, 3.5, -0.1, 2.9, 0.17, 2.2], [6.2, 4.8, -0.25, 1.75, 0.1, 2.2], [6.4, 4.9, -0.25, 1.5, 0.02, 2.2]], 32), this.paint);
       wing.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
       // Turning by +90 degrees sends +x to -z, so mirror the sweep on that side.
       if (side > 0) wing.scale.x = -1;
@@ -144,7 +156,7 @@ export class ShipModel {
       const x = side * 4.6;
       add(hull([
         [-3.6, x, -0.2, 0.3, 0.3, 2], [-3.2, x, -0.2, 0.62, 0.62, 2], [-1, x, -0.2, 0.92, 0.92, 2.2], [4.5, x, -0.2, 1, 1, 2.3], [7.6, x, -0.2, 0.86, 0.86, 2.1], [8.4, x, -0.2, 0.7, 0.7, 2],
-      ], 36), skin);
+      ], 36), this.paint);
       for (const z of [-0.4, 4.9]) {
         const ring = add(new CylinderGeometry(1.03, 1.03, 0.22, 40, 1, true), z < 0 ? copper : dark);
         ring.rotation.x = Math.PI / 2;
@@ -163,6 +175,15 @@ export class ShipModel {
       lamp.position.set(side * 8.05, -0.35, 1.3);
     }
     for (const x of [-0.62, 0.62]) this.engine(x, 0.08, 9.45, 0.42, 8);
+
+    for (const [x, z, top] of [[0, -7.6, -0.7], [-4.6, 3, -1], [4.6, 3, -1]] as const) {
+      const [strut, foot] = [new Mesh(new CylinderGeometry(0.13, 0.17, 2.5 + top, 12), dark), new Mesh(new CylinderGeometry(0.42, 0.55, 0.16, 20), copper)];
+      strut.position.set(x, (top - 2.5) / 2, z);
+      foot.position.set(x, -2.52, z);
+      for (const m of [strut, foot]) m.castShadow = m.receiveShadow = true;
+      this.gear.add(strut, foot);
+    }
+    this.body.add(this.gear);
 
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -187,19 +208,59 @@ export class ShipModel {
     this.body.add(disc, flame);
   }
 
-  /** @param sunward direction to the star  @param light its light here, after exposure and shadows of planets */
-  update(sunward: Vector3, light: Vector3, thrust: number, seconds: number): void {
+  /**
+   * @param sunward direction to the star  @param light its light here, after exposure and shadows of planets
+   * @param focus middle of what should cast shadows  @param reach how far around it, m
+   */
+  update(sunward: Vector3, light: Vector3, thrust: number, seconds: number, focus = this.body.position, reach = 16): void {
     const top = Math.max(light.x, light.y, light.z, 1e-6);
     this.sun.color.setRGB(light.x / top, light.y / top, light.z / top);
     this.sun.intensity = top * 3.1;
-    this.sun.target.position.copy(this.body.position);
-    this.sun.position.copy(this.body.position).addScaledVector(sunward, 45);
+    this.sun.target.position.copy(focus);
+    this.sun.position.copy(focus).addScaledVector(sunward, 45);
+    const { camera } = this.sun.shadow;
+    if (camera.right !== reach) {
+      Object.assign(camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+      camera.updateProjectionMatrix();
+    }
     const power = Math.abs(thrust);
     this.fire.uniforms.uTime!.value = seconds;
     this.fire.uniforms.uPower!.value = power;
     for (const f of this.flames) f.scale.z = 0.15 + 0.85 * power;
     this.core.emissiveIntensity = 0.04 + 5 * power;
     this.beacon.emissiveIntensity = seconds % 1.6 < 0.12 ? 14 : 0.3;
+  }
+
+  repaint(colour: string): void {
+    // A little white keeps the plates and seams readable.
+    this.paint.color.set(colour).lerp(new Color(0xffffff), 0.12);
+  }
+  copy(colour: string): ShipCopy {
+    const body = this.body.clone();
+    body.visible = false;
+    const [paint, fire] = [this.paint.clone(), this.fire.clone()];
+    paint.color.set(colour).lerp(new Color(0xffffff), 0.12);
+    const flames: Mesh[] = [];
+    body.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      if (o.material === this.paint) o.material = paint;
+      else if (o.material === this.fire) {
+        o.material = fire;
+        flames.push(o);
+      }
+    });
+    return {
+      body,
+      update: (thrust, seconds) => {
+        fire.uniforms.uTime!.value = seconds;
+        fire.uniforms.uPower!.value = Math.abs(thrust);
+        for (const f of flames) f.scale.z = 0.15 + 0.85 * Math.abs(thrust);
+      },
+      dispose: () => {
+        paint.dispose();
+        fire.dispose();
+      },
+    };
   }
 
   dispose(): void {

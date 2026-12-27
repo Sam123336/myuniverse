@@ -1,0 +1,17 @@
+# PostgreSQL for playing on this computer: docker compose up -d --wait
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: universe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-universe}
+      POSTGRES_DB: universe
+    # Only reachable from this computer. 5433, because 5432 is often taken.
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["universe-db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U universe"]
+      interval: 2s
+      retries: 20
+volumes:
+  universe-db:

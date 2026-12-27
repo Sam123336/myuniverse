@@ -14,6 +14,8 @@ export interface Layer {
   scene: Scene;
   near: number;
   far: number;
+  /** Share depth with the layer before. Both must have the same range, in their own units. */
+  sharesDepth?: boolean;
 }
 
 class LayersPass extends Pass {
@@ -27,11 +29,11 @@ class LayersPass extends Pass {
   override render(renderer: WebGLRenderer, _write: WebGLRenderTarget, read: WebGLRenderTarget): void {
     renderer.setRenderTarget(read);
     renderer.clear();
-    for (const { scene, near, far } of this.layers) {
+    for (const { scene, near, far, sharesDepth } of this.layers) {
       this.camera.near = near;
       this.camera.far = far;
       this.camera.updateProjectionMatrix();
-      renderer.clearDepth();
+      if (!sharesDepth) renderer.clearDepth();
       renderer.render(scene, this.camera);
     }
   }

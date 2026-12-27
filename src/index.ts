@@ -23,6 +23,15 @@ export { compatibility, domainOf, DOMAINS, meanTraits, roleOf, validateGenome } 
 export {
   emissivity, energyReport, matter, SECONDS_PER_CYCLE, settleClimate, type EnergyReport, type MatterReport, type StoredEnergy,
 } from "./physics.ts";
+export {
+  checkDesign, createDesignedSystem, guide, nameFor, organismFor, SHOWCASE, terraform, URGES,
+  CHALLENGES, type Challenge, type LifeKind, type PlanetDesign, type SystemDesign, type Urge, type Work,
+} from "./design.ts";
+export { boilingPoint, LIQUID_KINDS, LIQUIDS, missingFor, react, stateOf } from "./liquids.ts";
+export { GROUND_KINDS, GROUNDS, transmute } from "./ground.ts";
+export { AGE_NAMES, ageOf, inherited, OLDEST } from "./ages.ts";
+export { awaken, build, BUILDINGS, multiply, NATURES, teach, temper, unbuild } from "./gods.ts";
+export { bearer, chance, favour, giftsOf, LEAPS, leanings, liveThrough, prospects, STEPS, type Leaning, type Prospect } from "./future.ts";
 export { generateOrganism, introduce, originSuitability } from "./origin.ts";
 
 /** Mutation, dispersal and speciation run once per step, so longer steps would visibly slow evolution. */
