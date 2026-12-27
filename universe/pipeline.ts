@@ -9,6 +9,7 @@ import { Pass } from "three/addons/postprocessing/Pass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import type { Quality } from "./quality.ts";
+import { screen } from "./screen.ts";
 
 export interface Layer {
   scene: Scene;
@@ -102,7 +103,7 @@ export class Pipeline {
   }
 
   resize(): void {
-    const { innerWidth: w, innerHeight: h } = window;
+    const { width: w, height: h } = screen;
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.pixelRatio);

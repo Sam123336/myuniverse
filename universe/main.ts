@@ -1,4 +1,5 @@
 /** The playable page: ties the simulation, the ship, the cameras and the renderer together. */
+import { measure, screen, turnBack } from "./screen.ts";
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, FogExp2, LineSegments, Matrix4, PMREMGenerator, PointLight, Quaternion, Scene, ShaderMaterial, Vector3,
 } from "three";
@@ -38,6 +39,12 @@ const chosenSeed = query.has("seed") ? Number(query.get("seed")) || 3 : null;
 /** Phones and tablets get buttons on the screen, a tighter layout and lighter graphics to begin with. */
 const touch = matchMedia("(pointer: coarse)").matches || query.has("touch");
 document.body.classList.toggle("touch", touch);
+measure(touch);
+// Where the browser allows it, the first tap fills the screen and turns it for good. iPhones do neither.
+if (touch) addEventListener("pointerup", () => {
+  const { orientation } = window.screen as { orientation?: { lock?(to: string): Promise<void> } };
+  document.documentElement.requestFullscreen?.().then(() => orientation?.lock?.("landscape")).catch(() => {});
+}, { once: true });
 
 const saved = (() => {
   try {
@@ -335,6 +342,7 @@ function placeBuilding(): void {
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-build]")) b.onclick = () => {
   planBuilding(b.dataset.build as BuildingKind);
+  if (plannedKind) closePanels();
   b.blur();
 };
 $("place").onclick = placeBuilding;
@@ -414,6 +422,9 @@ const flyTo = (body: number) => {
 /** Land on dry, sunlit ground where most life is in view. */
 function land(body: number): void {
   if (body === STAR || !view || walker) return;
+  // Already there, or on the way: asking twice must not start all over.
+  const craft = active();
+  if ((craft.landed && craft.nearest === body) || (craft.site && craft.autopilot === body)) return;
   const { model } = planets[body]!;
   const p = view.planets[body]!;
   const sun = unit(scale(systemPositions(view.star, view.planets.map((x) => x.orbit), clock)[body]!, -1));
@@ -479,6 +490,7 @@ const spread = () => {
 const setZoom = (z: number) => (zoom = Math.min(8, Math.max(0.6, z)));
 canvas.addEventListener("pointerdown", (e) => {
   fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touch) closePanels();
   look.held = true;
   canvas.setPointerCapture(e.pointerId);
 });
@@ -487,7 +499,7 @@ canvas.addEventListener("pointermove", (e) => {
   if (!finger) return;
   const before = spread();
   // Safari on phones leaves movementX empty, so measure it here.
-  const [dx, dy] = [e.clientX - finger.x, e.clientY - finger.y];
+  const [dx, dy] = turnBack(e.clientX - finger.x, e.clientY - finger.y);
   [finger.x, finger.y] = [e.clientX, e.clientY];
   if (before) return void setZoom((zoom * before) / Math.max(1, spread()));
   const speed = touch ? 0.006 : 0.0032;
@@ -531,7 +543,7 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-key]")) {
     if (!pad.hasPointerCapture(e.pointerId)) return;
     const { left, top, width } = pad.getBoundingClientRect();
     if (!width) return set(0, 0); // Hidden while held.
-    set(((e.clientX - left) / width) * 2 - 1, ((e.clientY - top) / width) * 2 - 1);
+    set(...turnBack(((e.clientX - left) / width) * 2 - 1, ((e.clientY - top) / width) * 2 - 1));
   };
   pad.addEventListener("pointerdown", (e) => {
     pad.setPointerCapture(e.pointerId);
@@ -541,14 +553,22 @@ for (const b of document.querySelectorAll<HTMLButtonElement>("[data-key]")) {
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) pad.addEventListener(type, () => set(0, 0));
 }
 addEventListener("contextmenu", (e) => touch && e.preventDefault());
-$("menu").onclick = () => $("menu").setAttribute("aria-expanded", String(document.body.classList.toggle("menu")));
-$("more").onclick = () => $("more").setAttribute("aria-expanded", String(document.body.classList.toggle("facts")));
+/** On a phone only one panel is open at a time, and touching the world closes it. */
+function closePanels(but?: "menu" | "facts"): void {
+  for (const [id, name] of [["menu", "menu"], ["more", "facts"]] as const) $(id).setAttribute("aria-expanded", String(document.body.classList.toggle(name, name === but && !document.body.classList.contains(name))));
+}
+$("menu").onclick = () => closePanels("menu");
+$("more").onclick = () => closePanels("facts");
+$("look").onclick = nextView;
 
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   setZoom(zoom * Math.exp(e.deltaY * 0.001));
 }, { passive: false });
-addEventListener("resize", () => pipeline.resize());
+addEventListener("resize", () => {
+  measure(touch);
+  pipeline.resize();
+});
 
 // ---------- Panels ----------
 
@@ -603,8 +623,8 @@ function showFacts(): void {
     Object.assign(document.createElement("dt"), { textContent: k }), Object.assign(document.createElement("dd"), { textContent: v }),
   ]));
 }
-$("fly").onclick = () => flyTo(selected);
-$("land").onclick = () => land(selected);
+$("fly").onclick = () => (closePanels(), flyTo(selected));
+$("land").onclick = () => (closePanels(), land(selected));
 $("step").onclick = stepOut;
 $("again").onclick = () => {
   if (!confirm("Start this star system over? Everything that has happened in it is lost.")) return;
@@ -765,7 +785,10 @@ function contend(dt: number): void {
   $("task").textContent = `Done! ${pilot() ? (known ? "Your best time is on the board." : "Save this universe online to compare times with friends.") : "Log in to keep your best time."}`;
   if (pilot() && known) postTime(known, planet, c.seconds).then(() => showBest(planet), (error: Error) => ($("task").textContent = `Done, but the time was not saved: ${error.message}.`));
 }
-$("play").onclick = play;
+$("play").onclick = () => {
+  if (touch) closePanels();
+  play();
+};
 $("giveup").onclick = stopPlaying;
 
 // ---------- Gamepad, and the controller on screen ----------
@@ -879,7 +902,7 @@ function frame(dt: number): void {
   if (mode === "free") drone.step(dt, input, world);
   if (walker) {
     const across = Number(keys.has("KeyD")) - Number(keys.has("KeyA")) + stick.x;
-    walker.turn((Number(keys.has("ArrowLeft")) - Number(keys.has("ArrowRight"))) * dt * 2.2 - stick.x * dt * 0.9 - (walker.riding ? across * dt * 1.3 : 0));
+    walker.turn((Number(keys.has("ArrowLeft")) - Number(keys.has("ArrowRight"))) * dt * 2.2 - (touch && !walker.riding ? 0 : stick.x * dt * 0.9) - (walker.riding ? across * dt * 1.3 : 0));
     walker.step(dt, {
       ahead: Number(keys.has("KeyW") || keys.has("ArrowUp")) - Number(keys.has("KeyS") || keys.has("ArrowDown")) - stick.y, right: walker.riding ? 0 : across,
       run: keys.has("ShiftLeft") || keys.has("ShiftRight") || Math.hypot(stick.x, stick.y) > 0.85, jump: keys.has("Space"), dive: Number(keys.has("KeyV")), tilt: Math.sin(look.pitch),
@@ -950,7 +973,7 @@ function frame(dt: number): void {
   exposure += (adapted - exposure) * (seconds < 0.5 ? 1 : 1 - Math.exp(-dt * 1.2));
   const tint = new Vector3(...blackbody(star.temperature)).lerp(new Vector3(1, 1, 1), 0.45);
   tint.divideScalar(tint.x * 0.3 + tint.y * 0.55 + tint.z * 0.15);
-  const pixel = (camera.fov * Math.PI) / 180 / (innerHeight * pipeline.pixelRatio);
+  const pixel = (camera.fov * Math.PI) / 180 / (screen.height * pipeline.pixelRatio);
 
   // Depth is measured straight ahead, so in the corners of the view things are closer in depth than in distance.
   const lens = Math.tan((camera.fov * Math.PI) / 360);
@@ -975,7 +998,7 @@ function frame(dt: number): void {
     const toStar = unit(scale(positions[i]!, -1));
     model.under = under && i === eye.body;
     if (model.under) sunHidden = true;
-    model.update(at, toStar, tint.clone().multiplyScalar(fluxAt(length(positions[i]!)) * exposure), seconds, pixel, QUALITY[settings.quality], 5);
+    model.update(at, toStar, tint.clone().multiplyScalar(fluxAt(length(positions[i]!)) * exposure), seconds, pixel, QUALITY[settings.quality], Math.min(20, Math.max(5, dt * 200))); // Slow frames may build more, or the ground stays coarse for a minute.
     if (i === flight.nearest) {
       cities.group.visible = flight.altitude < 6 && !model.under;
       const shown = view!.planets[i]!;
@@ -1044,7 +1067,7 @@ function frame(dt: number): void {
     const seen = p.z < 0 && Math.abs(x) < 1 && Math.abs(y) < 1;
     tag.style.visibility = seen ? "visible" : "hidden";
     if (!seen) return;
-    tag.style.transform = `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight - 30}px)`;
+    tag.style.transform = `translate(${((x + 1) / 2) * screen.width}px, ${((1 - y) / 2) * screen.height - 30}px)`;
     range.textContent = distanceText(length(away) / 1000);
   });
   shadows.count = 0;
@@ -1132,7 +1155,7 @@ function drawLabels(positions: Vec[], lens: number): void {
     const show = p.z < 0 && Math.abs(x) < 1.02 && Math.abs(y) < 1.02 && size < 0.35;
     element.style.visibility = show ? "visible" : "hidden";
     if (!show) continue;
-    element.style.transform = `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2 + size / 2) * innerHeight}px)`;
+    element.style.transform = `translate(${((x + 1) / 2) * screen.width}px, ${((1 - y) / 2 + size / 2) * screen.height}px)`;
     element.classList.toggle("chosen", body === selected);
     range.textContent = distanceText(d - radius);
   }
@@ -1158,7 +1181,7 @@ function drawGuide(positions: Vec[], lens: number): void {
   const ahead = new Vector3(...ship.forward).applyQuaternion(back);
   const aiming = flying() && !ship.landed && ahead.z < -0.2;
   nose.style.visibility = aiming ? "visible" : "hidden";
-  if (aiming) nose.style.transform = `translate(${((ahead.x / -ahead.z / lens / camera.aspect + 1) / 2) * innerWidth}px, ${((1 - ahead.y / -ahead.z / lens) / 2) * innerHeight}px)`;
+  if (aiming) nose.style.transform = `translate(${((ahead.x / -ahead.z / lens / camera.aspect + 1) / 2) * screen.width}px, ${((1 - ahead.y / -ahead.z / lens) / 2) * screen.height}px)`;
 
   const arrow = $("guide-arrow");
   const target = goal(positions);
@@ -1171,14 +1194,14 @@ function drawGuide(positions: Vec[], lens: number): void {
   if (!inView) {
     const k = 1 / Math.max(1e-6, Math.hypot(x, y));
     // On an oval well inside the panels, pointing outwards.
-    turn = (Math.atan2(x * k * innerWidth, y * k * innerHeight) * 180) / Math.PI;
+    turn = (Math.atan2(x * k * screen.width, y * k * screen.height) * 180) / Math.PI;
     [x, y] = [x * k * 0.42, y * k * 0.55];
   } else if (!contest && !walker) return void (arrow.style.visibility = "hidden"); // Its label is already there.
-  arrow.style.transform = `translate(${((x + 1) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`;
+  arrow.style.transform = `translate(${((x + 1) / 2) * screen.width}px, ${((1 - y) / 2) * screen.height}px)`;
   (arrow.firstElementChild as SVGElement).style.transform = `rotate(${turn}deg)`;
   arrow.querySelector("b")!.textContent = target.name;
   const angle = Math.round((new Vector3(...unit(target.to)).angleTo(new Vector3(...(walker ? walker.gaze : active().forward))) * 180) / Math.PI);
-  arrow.querySelector("span")!.textContent = `${distanceText(target.range)}${inView ? "" : `, turn ${angle}°`}`;
+  arrow.querySelector("span")!.textContent = `${distanceText(target.range)}${inView || touch ? "" : `, turn ${angle}°`}`;
 }
 
 /** What the screens in the cockpit show. */
@@ -1212,7 +1235,11 @@ function drawInstruments(flight: Flight, positions: Vec[]): void {
   const step = $("step");
   const wheels = !!walker && !walker.riding && !walker.swimming && (!!parked() || cities.within(walker.place.at, 4.5));
   step.hidden = walker ? !walker.riding && !wheels && toShip() > 22 : !ship.landed || mode === "free";
-  step.textContent = walker?.riding ? "Get out (G)" : wheels ? "Drive (G)" : walker ? "Get in (G)" : "Step out (G)";
+  step.textContent = `${walker?.riding ? "Get out" : wheels ? "Drive" : walker ? "Get in" : "Step out"}${touch ? "" : " (G)"}`;
+  // Buttons show only where they do something.
+  document.body.classList.toggle("riding", !!walker?.riding);
+  document.body.classList.toggle("wet", !!walker?.swimming);
+  document.body.classList.toggle("low", !walker && flight.nearest !== STAR && flight.altitude < 20);
   $("speed").textContent = speed;
   $("unit").textContent = unitName;
   $("throttle").style.transform = `scaleX(${Math.abs(flight.throttle)})`;
@@ -1224,6 +1251,12 @@ function drawInstruments(flight: Flight, positions: Vec[]): void {
     : ship.landed && flying() ? (ship.diving ? "On the sea floor. R to rise" : isLiquid(ship.nearest, unit(rebase(ship.place, ship.nearest, positions).at)) ? "R or W to take off, V to dive" : "R or W to take off")
     : ship.diving && flying() ? `Diving in ${LIQUIDS[view!.planets[ship.nearest]!.liquid].name}, ${distanceText(ship.depth)} deep. V down, R up`
     : flight.autopilot === null ? (flight.throttle < 0 ? "Reversing" : flying() && flight.nearest !== STAR && flight.altitude < 5 ? "V to go down and land, R to rise" : "") : `${flight.site ? "Landing on" : "Flying to"} ${flight.autopilot === STAR ? "the star" : view!.planets[flight.autopilot]!.name}`;
+  if (touch) {
+    // A phone has room for the few words that matter now.
+    if (near?.mind && $("company").textContent) $("company").textContent = `${near.species.name}: ${thought(near.mind, near.swims).split(/[.,]/)[0]!.toLowerCase()}`;
+    $("altitude").textContent = walker ? (walker.depth > 2.4 ? `${number(walker.depth)} m deep` : "") : ship.landed && flying() ? "" : distanceText(flight.altitude);
+    if (walker || flight.autopilot === null) $("status").textContent = "";
+  }
   const away = length(sub(offset(flight.place, { body: selected, at: [0, 0, 0] }, positions), [0, 0, 0]));
   $("away").textContent = distanceText(selected === flight.nearest ? flight.altitude : away - (selected === STAR ? starModel.radius : planets[selected]!.model.look.radius));
   const years = clock / YEAR;

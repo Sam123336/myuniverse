@@ -117,28 +117,30 @@ around. Weak gravity means higher jumps, and in any liquid you swim (`V` dives).
 
 ### On a phone or tablet
 
-| Upright | Sideways |
-| --- | --- |
-| <img src="docs/images/phone-upright.jpg" alt="The game on an upright phone: steering stick at the bottom left, throttle buttons at the bottom right" width="260"> | <img src="docs/images/phone-sideways.jpg" alt="The game on a phone held sideways" width="520"> |
+![On foot on a phone: walking stick on the left, a jump button on the right](docs/images/phone-foot.jpg)
+
+The game is always played sideways, as in a shooter for phones. Held upright, a phone shows the game turned: turn the
+phone, also when its rotation is locked. Where the browser allows it, the first tap fills the screen (not on iPhones).
 
 Touch controls appear by themselves on touch screens. Add `?touch` to the address to see them elsewhere.
 
+![Flying on a phone: stick on the left, round buttons under the right thumb](docs/images/phone-sideways.jpg)
+
 | Control | Action |
 | --- | --- |
-| **Stick**, bottom left | Steer. Left and right turn, down lifts the nose. Push further to turn faster |
-| **Faster** | Hold to open the throttle. It stays where you leave it |
-| **Slower** | Hold to close the throttle, and further to reverse |
-| **Brake** | Hold to stop. On foot this is **Jump** |
-| **Up**, **Down** | Take off, or go down and land |
-| **Step out**, **Get in** | Shown when the ship stands on the ground. On foot the stick walks, and pushed fully it runs |
-| Drag on space | Look around |
-| Pinch | Move the camera closer or back |
-| **Search** at the top, then **Fly there** | Autopilot |
-| **Facts** | Temperature, gravity, air and life of the chosen world |
-| **Menu** | Time, camera, skipping ahead, graphics |
+| **Stick**, left | Steer the ship or a car, or walk. Pushed fully, you run |
+| **Double arrow up**, the big button | Hold to go faster. The throttle stays where you leave it |
+| **Double arrow down** | Hold to go slower, and further to reverse |
+| **Square** | Brake |
+| **Arrows with a line**, near the ground | Rise, or go down and land |
+| **Runner**, on foot | Jump, or hold for the jetpack. In a sea, **the arrow into the waves** dives |
+| **Step out**, **Get in**, **Drive** | Shown when you can |
+| **Eye** | Change the view |
+| **The planet's name**, top | Search, facts, **Fly there**, **Land for me** and the challenge |
+| **Three lines**, top left | Everything else: powers, building, time, graphics |
+| Drag the view, or pinch | Look around, or move the camera closer or back |
 
-Steering and throttle work together with two thumbs. On an upright screen the camera steps back and widens
-so that the whole ship fits. Phones begin with the Performance setting; raise it under Menu, Graphics.
+Touching the world closes an open panel. Phones begin with the Performance setting; raise it in the menu under Graphics.
 
 ### Life and planets in your hands
 
@@ -430,7 +432,7 @@ The pictures in this file are screenshots of the game, kept in `docs/images/`:
 | `nexusli.jpg`, `nexusli-low.jpg` | Nexusli from space and from 12 km |
 | `galaxy.jpg`, `nebula.jpg` | Deep space |
 | `ship.jpg`, `engines.jpg` | The ship |
-| `phone-upright.jpg`, `phone-sideways.jpg` | Touch controls |
+| `phone-sideways.jpg`, `phone-foot.jpg` | Touch controls |
 | `cockpit.jpg`, `titans.jpg`, `friends.jpg` | The cockpit, evolved silicon life, two players |
 | `crystal-city.jpg`, `city-street.jpg`, `phosphorus-night.jpg` | Cities of silicon and carbon life, glowing ground |
 | `dive.jpg`, `lava-sea.jpg`, `sea-dragons.jpg` | Under water, a lava ocean, giants of the sea |
@@ -517,6 +519,7 @@ skipped, unused ones are thrown away after 8 seconds, and building them is limit
 | `universe/minds.ts` | What animals want and do |
 | `universe/city.ts` | Streets, buildings, traffic, and what you build yourself |
 | `universe/solid.ts` | What is solid: keeps bodies out of each other |
+| `universe/screen.ts` | Keeps the game sideways on phones |
 | `universe/cockpit.ts` | The ship from inside |
 | `universe/crew.ts`, `challenge.ts` | Other pilots; beacons, rings and meetings against the clock |
 | `universe/hand.ts`, `finder.ts` | Panels for building and steering; the search box |
